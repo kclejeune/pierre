@@ -28,6 +28,8 @@ export interface PullSearchRequest {
   // A canonical duration such as "60d" (lib/muteRules formatStaleDuration).
   staleAfter?: string;
   repos: readonly string[];
+  // Searches only repositories the viewer's account owns (the Owned scope).
+  owned?: boolean;
   reviewRequests?: ReviewRequestScope;
   text: string;
 }
@@ -71,6 +73,9 @@ function buildPullSearchParams(request: PullSearchRequest): URLSearchParams {
   }
   if (request.repos.length > 0) {
     params.set('repos', request.repos.join(','));
+  }
+  if (request.owned === true) {
+    params.set('owned', '1');
   }
   if (request.mutedAuthors != null && request.mutedAuthors.length > 0) {
     params.set('mute', request.mutedAuthors.join(','));

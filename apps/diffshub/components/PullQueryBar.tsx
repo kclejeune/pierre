@@ -425,11 +425,17 @@ function ScopeButton({
   );
 }
 
+const SCOPE_LABELS = {
+  all: 'All repositories',
+  owned: 'Your repositories',
+  pinned: 'Pinned',
+} as const;
+
 function ScopeLabel({ scope }: { scope: PullScope }) {
   if (scope.kind !== 'repo') {
     return (
       <span className="min-w-0 truncate text-sm font-medium">
-        {scope.kind === 'all' ? 'All repositories' : 'Pinned'}
+        {SCOPE_LABELS[scope.kind]}
       </span>
     );
   }

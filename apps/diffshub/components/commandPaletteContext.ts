@@ -34,9 +34,9 @@ export interface CommandPaletteContextValue {
   scopes?: readonly PaletteRunnableEntry[];
   commands?: readonly PaletteRunnableEntry[];
   // Where typed queries at the top level search pull requests (by number or
-  // title, any state): these repositories, or every one for 'all'. Absent
-  // means 'all'; [] turns the search off. The /pulls dashboard passes its
-  // scope.
+  // title, any state): these repositories, every one for 'all', or the
+  // viewer's own for 'owned'. Absent means 'all'; [] turns the search off.
+  // The /pulls dashboard passes its scope.
   pullSearchRepos?: PullSearchRepos;
 }
 

@@ -72,6 +72,8 @@ const USER_QUALIFIERS = [
   'mentions',
   'review-requested',
   'reviewed-by',
+  // Repositories owned by a user; user:@me is the Owned scope's search.
+  'user',
   'user-review-requested',
 ];
 

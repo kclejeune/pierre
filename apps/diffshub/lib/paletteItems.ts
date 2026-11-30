@@ -42,6 +42,7 @@ export type PaletteIcon =
   | 'recent'
   | 'repo'
   | 'scope-all'
+  | 'scope-owned'
   | 'scope-pinned'
   | 'tag';
 

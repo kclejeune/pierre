@@ -167,6 +167,14 @@ describe('pulls page URL state', () => {
     expect(`${url.pathname}${url.search}`).toBe('/pulls?scope=pinned');
   });
 
+  test('round-trips the owned scope, which defaults to anyone', () => {
+    const state = readPullsPageState('?scope=owned');
+    expect(state.scope).toEqual({ kind: 'owned' });
+    expect(state.involves).toBe('anyone');
+    const url = writePullsPageState(new URL('https://x.test/pulls'), state);
+    expect(`${url.pathname}${url.search}`).toBe('/pulls?scope=owned');
+  });
+
   test('reads the repository from a GitHub-shaped path', () => {
     expect(readPullsPageState('', '/oven-sh/bun/pulls').scope).toEqual({
       kind: 'repo',

@@ -36,6 +36,7 @@ describe('getQuerySuggestions', () => {
     expect(labelsAt('is:')).toContain('is:merged');
     expect(labelsAt('is:me')).toEqual(['is:merged', 'is:unmerged']);
     expect(labelsAt('author:')).toEqual(['author:@me']);
+    expect(labelsAt('user:')).toEqual(['user:@me']);
     expect(labelsAt('created:')?.[1]).toBe('created:>=2026-11-11');
   });
 

@@ -51,15 +51,18 @@ export async function loadOpenPulls(
 }
 
 // Pull requests in any state matching `query` (a number, "#123", or title
-// words) within `repos`, or every repository the viewer can see for 'all'.
-// Empty on any failure. `signal` drops a superseded search.
+// words) within `repos`: every repository the viewer can see for 'all', or
+// those the viewer's account owns for 'owned'. Empty on any failure.
+// `signal` drops a superseded search.
 export async function searchPulls(
   query: string,
-  repos: readonly string[] | 'all',
+  repos: readonly string[] | 'all' | 'owned',
   signal?: AbortSignal
 ): Promise<PullSearchHit[]> {
   const params: Record<string, string> = { kind: 'pull-search', q: query };
-  if (repos !== 'all') {
+  if (repos === 'owned') {
+    params.owned = '1';
+  } else if (repos !== 'all') {
     params.repos = repos.join(',');
   }
   const payload = (await fetchSuggestPayload(params, signal)) as {

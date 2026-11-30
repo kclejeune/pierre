@@ -1,9 +1,17 @@
 'use client';
 
 import {
+  IconAt,
   IconCheck,
+  IconComment,
+  IconEye,
   IconEyeSlash,
+  IconInbox,
+  IconInReview,
   IconLayers2,
+  IconPencil,
+  IconPeople,
+  IconPersonStatus,
   IconPin,
   IconSortDown,
 } from '@pierre/icons';
@@ -61,6 +69,7 @@ import { PullQuickLook } from '@/components/PullQuickLook';
 import { PullRequestRow } from '@/components/PullRequestRow';
 import { muteWithUndo, type PullRowAction } from '@/components/PullRowActions';
 import { PULL_STATE_DISPLAY } from '@/components/pullStateDisplay';
+import { ScopeIcon } from '@/components/RepoName';
 import { RepoPinStrip, ScopeChip } from '@/components/RepoPinStrip';
 import { formatShortcut, useModifierKey } from '@/components/ShortcutHint';
 import { Spinner } from '@/components/Spinner';
@@ -514,6 +523,7 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
     mutedAuthors: showMuted ? undefined : mutedAuthors.muted,
     mutedBranches: showMuted ? undefined : muteRules.rules.branches,
     mutedOnly: page.mutedView === 'only',
+    owned: page.scope.kind === 'owned',
     repos,
     reviewRequests: usesReviewRequests ? page.reviewRequests : undefined,
     staleAfter:
@@ -746,7 +756,9 @@ function usePullsPaletteContext(
   // Kept as one value per scope, which the palette's pull search keys on.
   const searchRepos = useMemo(
     (): PullSearchRepos =>
-      scope.kind === 'all' ? 'all' : scopeRepos(scope, pinned),
+      scope.kind === 'all' || scope.kind === 'owned'
+        ? scope.kind
+        : scopeRepos(scope, pinned),
     [pinned, scope]
   );
   const context = useMemo((): CommandPaletteContextValue => {
@@ -781,6 +793,13 @@ function usePullsPaletteContext(
         icon: 'scope-all',
         run: () => select.current({ kind: 'all' }),
       },
+      {
+        id: 'scope-owned',
+        label: 'Your repositories',
+        detail: 'Pull requests in repositories you own, from anyone',
+        icon: 'scope-owned',
+        run: () => select.current({ kind: 'owned' }),
+      },
     ];
     const pinnedCount = pinned.length;
     if (pinnedCount > 0) {
@@ -797,7 +816,8 @@ function usePullsPaletteContext(
       commands,
       onSelectRepo: (repo) => select.current({ kind: 'repo', repo }),
       // Typed queries also find pull requests by number or title in the
-      // list's scope: its repository, the pinned ones, or every one.
+      // list's scope: its repository, the pinned ones, the owned ones, or
+      // every one.
       pullSearchRepos: searchRepos,
       scopes,
       selectRepoLabel: 'View pull requests',
@@ -806,8 +826,8 @@ function usePullsPaletteContext(
   useCommandPaletteContext(context);
 }
 
-// The strip's leading chips: every repository, then every pinned one at
-// once, before the individual pins.
+// The strip's leading chips: every repository, the viewer's own
+// repositories, then every pinned one at once, before the individual pins.
 function BroadScopeChips({
   onSelect,
   orientation,
@@ -827,6 +847,15 @@ function BroadScopeChips({
         onClick={() => onSelect({ kind: 'all' })}
       >
         All
+      </ScopeChip>
+      <ScopeChip
+        fill={orientation === 'vertical'}
+        selected={scope.kind === 'owned'}
+        title="Search every repository your account owns"
+        onClick={() => onSelect({ kind: 'owned' })}
+      >
+        <ScopeIcon className="size-3" scope={{ kind: 'owned' }} />
+        Owned
       </ScopeChip>
       {pinnedCount > 0 && (
         <ScopeChip
@@ -888,6 +917,31 @@ function AudienceFilter({
           : [...selected, involvement]
       )
     );
+  const everyInvolvement = value !== 'anyone' && value.length === 0;
+  const rows = [
+    ...(anyoneAllowed
+      ? [
+          {
+            ...AUDIENCE_DISPLAY.anyone,
+            isSelected: value === 'anyone',
+            onSelect: () => onChange('anyone'),
+            value: 'anyone',
+          },
+        ]
+      : []),
+    {
+      ...AUDIENCE_DISPLAY.me,
+      isSelected: everyInvolvement,
+      onSelect: () => onChange([]),
+      value: 'me',
+    },
+    ...PULL_INVOLVEMENTS.map((involvement) => ({
+      ...AUDIENCE_DISPLAY[involvement],
+      isSelected: selected.includes(involvement),
+      onSelect: () => toggle(involvement),
+      value: involvement,
+    })),
+  ];
   return (
     <ButtonGroup
       aria-label="Filter by involvement"
@@ -905,41 +959,81 @@ function AudienceFilter({
       size={vertical ? 'sm' : undefined}
       variant="chips"
     >
-      {anyoneAllowed && (
-        <ButtonGroupItem
-          className={itemClassName(value === 'anyone')}
-          selected={value === 'anyone'}
-          title="Every pull request in this scope, whoever it involves"
-          value="anyone"
-          onClick={() => onChange('anyone')}
-        >
-          Anyone
-        </ButtonGroupItem>
+      {rows.map(
+        ({
+          Icon,
+          isSelected,
+          label,
+          onSelect,
+          rail = label,
+          title = rail,
+          value,
+        }) => (
+          <ButtonGroupItem
+            key={value}
+            className={itemClassName(isSelected)}
+            selected={isSelected}
+            title={title}
+            value={value}
+            onClick={onSelect}
+          >
+            {vertical && <Icon className="size-3.5" />}
+            {vertical ? rail : label}
+          </ButtonGroupItem>
+        )
       )}
-      <ButtonGroupItem
-        className={itemClassName(value !== 'anyone' && value.length === 0)}
-        selected={value !== 'anyone' && value.length === 0}
-        title="Pull requests involving you in any way below"
-        value="me"
-        onClick={() => onChange([])}
-      >
-        Involves me
-      </ButtonGroupItem>
-      {PULL_INVOLVEMENTS.map((involvement) => (
-        <ButtonGroupItem
-          key={involvement}
-          className={itemClassName(selected.includes(involvement))}
-          selected={selected.includes(involvement)}
-          title={PULL_ACTIVITY_LABELS[involvement]}
-          value={involvement}
-          onClick={() => toggle(involvement)}
-        >
-          {PULL_ACTIVITY_LABELS[involvement]}
-        </ButtonGroupItem>
-      ))}
     </ButtonGroup>
   );
 }
+
+// How each involvement filter option reads. Inline chips use the short
+// `label`, the row chips' wording where one exists. The wide layout's rail
+// lists them as a nav list, so each row there leads with an icon and reads as
+// a filter phrase (`rail`, defaulting to `label`), as GitHub's own pull
+// request sidebar words it ("Authored by me"). The tooltip is `title`, or the
+// rail phrase. Assigned avoids IconPerson, which the Owned scope above it
+// wears.
+const AUDIENCE_DISPLAY: Record<
+  PullInvolvement | 'anyone' | 'me',
+  { Icon: typeof IconAt; label: string; rail?: string; title?: string }
+> = {
+  anyone: {
+    Icon: IconPeople,
+    label: 'Anyone',
+    title: 'Every pull request in this scope, whoever it involves',
+  },
+  me: {
+    Icon: IconInbox,
+    label: 'Involves me',
+    title: 'Pull requests involving you in any way below',
+  },
+  'review-requested': {
+    Icon: IconInReview,
+    label: PULL_ACTIVITY_LABELS['review-requested'],
+    rail: 'Review requests',
+  },
+  authored: {
+    Icon: IconPencil,
+    label: PULL_ACTIVITY_LABELS.authored,
+    rail: 'Authored by me',
+  },
+  reviewed: {
+    Icon: IconEye,
+    label: PULL_ACTIVITY_LABELS.reviewed,
+    rail: 'Reviewed by me',
+  },
+  commented: {
+    Icon: IconComment,
+    label: PULL_ACTIVITY_LABELS.commented,
+    rail: 'Commented on',
+  },
+  mentioned: { Icon: IconAt, label: 'Mentioned', rail: 'Mentions me' },
+  assigned: {
+    Icon: IconPersonStatus,
+    label: PULL_ACTIVITY_LABELS.assigned,
+    rail: 'Assigned to me',
+  },
+};
 
 // The state tabs, each led by its glyph as on GitHub's list header: the
 // rows' own state glyphs (PULL_STATE_DISPLAY), shown in the tab's text
@@ -974,13 +1068,22 @@ export function getUnreadableCopy(
   return `${matches}, but the DiffsHub GitHub App can't read the repositories they're in. ${GITHUB_APP_OWNER_FIX}`;
 }
 
+// Where the empty list looked, as a phrase appended to its copy.
+function scopeWhere(scope: PullScope): string {
+  switch (scope.kind) {
+    case 'repo':
+      return ` in ${scope.repo}`;
+    case 'pinned':
+      return ' in your pinned repositories';
+    case 'owned':
+      return ' in your repositories';
+    case 'all':
+      return '';
+  }
+}
+
 function getEmptyCopy(request: PullSearchRequest, scope: PullScope): string {
-  const where =
-    scope.kind === 'repo'
-      ? ` in ${scope.repo}`
-      : scope.kind === 'pinned'
-        ? ' in your pinned repositories'
-        : '';
+  const where = scopeWhere(scope);
   if (request.text.trim() !== DEFAULT_QUERY_TEXT) {
     return `No pull requests${where} match this search.`;
   }

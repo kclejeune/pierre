@@ -123,8 +123,10 @@ async function handleGET(request: NextRequest) {
   if (kind === 'pull-search') {
     const query = params.get('q')?.trim() ?? '';
     // Comma-separated owner/name list to search within. Absent searches
-    // every repository the token can see; empty searches nothing.
+    // every repository the token can see; empty searches nothing. ?owned=1
+    // keeps to repositories the viewer's account owns.
     const reposParam = params.get('repos');
+    const owned = params.get('owned') === '1';
     const repos = reposParam?.split(',').filter((repo) => repo !== '') ?? null;
     if (query === '' || repos?.length === 0) {
       return createPrivateJSONResponse({ pulls: [] }, 60);
@@ -164,7 +166,7 @@ async function handleGET(request: NextRequest) {
       createGitHubAPIURL(environment, '/search/issues', {
         advanced_search: 'true',
         per_page: '8',
-        q: buildPullTextSearch(query, repos ?? []),
+        q: buildPullTextSearch(query, { owned, repos: repos ?? [] }),
       }),
       token,
       { signal: request.signal }

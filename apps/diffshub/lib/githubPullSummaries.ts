@@ -28,6 +28,7 @@ export type PullInvolvement =
   | 'authored'
   | 'reviewed'
   | 'commented'
+  | 'mentioned'
   | 'assigned';
 
 // Filter chip order on the dashboard, and the canonical order for
@@ -38,15 +39,17 @@ export const PULL_INVOLVEMENTS: readonly PullInvolvement[] = [
   'authored',
   'reviewed',
   'commented',
+  'mentioned',
   'assigned',
 ];
 
 // How the viewer is involved in a pull, rendered as chips on each row: the
 // filterable involvements plus finer review detail. A pull can carry several
 // (e.g. a re-requested review after an approval). As a row chip, "reviewed"
-// means a review that neither approved nor requested changes.
+// means a review that neither approved nor requested changes. "mentioned"
+// is a filter only: the row's GraphQL fields can't tell a mention apart.
 export type PullActivity =
-  | PullInvolvement
+  | Exclude<PullInvolvement, 'mentioned'>
   | 'team-review-requested'
   | 'approved'
   | 'changes-requested';
@@ -258,6 +261,10 @@ function involvementQualifier(
       return 'reviewed-by:@me';
     case 'commented':
       return 'commenter:@me';
+    // An @-mention anywhere on the pull, as GitHub's own "Involves me"
+    // (involves:) counts it.
+    case 'mentioned':
+      return 'mentions:@me';
     case 'assigned':
       return 'assignee:@me';
   }
@@ -280,6 +287,11 @@ interface PullSearchScope {
   involves: PullAudience;
   // Restricts the search to these "owner/name" repositories (OR'd).
   repos?: readonly string[];
+  // Restricts the search to repositories the viewer's own account owns
+  // (user:@me), AND-ed with everything else. GHE drops most matches when a
+  // repository qualifier sits inside an OR group, so this is a scope rather
+  // than an involvement.
+  owned?: boolean;
   // Defaults to 'direct'.
   reviewRequests?: ReviewRequestScope;
   // Author search names (lib/mutedAuthors) whose pulls are left out, except
@@ -430,14 +442,15 @@ export function buildActiveSearchQuery(
   );
 }
 
-// The dashboard's search for typed `text` within `repos` (every repository
-// when empty), without its audience or muting terms: the command palette's
-// pull request search, so it matches what the list would for that text.
+// The dashboard's search for typed `text` within the list's repository
+// scope (every repository when `repos` is empty and `owned` unset), without
+// its audience or muting terms: the command palette's pull request search,
+// so it matches what the list would for that text.
 export function buildPullTextSearch(
   text: string,
-  repos: readonly string[]
+  scope: Pick<PullSearchScope, 'owned' | 'repos'>
 ): string {
-  return buildUnmutedSearchQuery({ involves: 'anyone', repos, text });
+  return buildUnmutedSearchQuery({ ...scope, involves: 'anyone', text });
 }
 
 // buildActiveSearchQuery without the muting terms, whose hit count tells how
@@ -466,6 +479,9 @@ function buildUnmutedSearchQuery(
   const repos = reposQualifier(scope.repos ?? []);
   if (repos != null) {
     parts.push(repos);
+  }
+  if (scope.owned === true) {
+    parts.push('user:@me');
   }
   return parts.join(' ');
 }

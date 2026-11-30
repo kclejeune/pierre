@@ -15,9 +15,10 @@ const SEARCH_DELAY_MS = 250;
 const MIN_TITLE_QUERY_LENGTH = 3;
 const NO_HITS: readonly PullSearchHit[] = [];
 
-// Where the palette's pull request search looks: these repositories, or
-// every one ('all'). An empty list searches nothing.
-export type PullSearchRepos = readonly string[] | 'all';
+// Where the palette's pull request search looks: these repositories, every
+// one ('all'), or the viewer's own ('owned', the /pulls Owned scope). An
+// empty list searches nothing.
+export type PullSearchRepos = readonly string[] | 'all' | 'owned';
 
 interface SearchResult {
   hits: readonly PullSearchHit[];

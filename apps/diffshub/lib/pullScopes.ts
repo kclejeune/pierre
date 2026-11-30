@@ -19,6 +19,9 @@ export type PullScope =
   | { kind: 'all' }
   // Every pinned repository at once.
   | { kind: 'pinned' }
+  // Every repository the viewer's own account owns, whoever opened or
+  // reviews the pull (searched as user:@me, not a repository list).
+  | { kind: 'owned' }
   | { kind: 'repo'; repo: string };
 
 const ALL_SCOPE: PullScope = { kind: 'all' };
@@ -40,6 +43,7 @@ export function scopeRepos(
 ): string[] {
   switch (scope.kind) {
     case 'all':
+    case 'owned':
       return [];
     case 'pinned':
       return [...pinned];
@@ -111,7 +115,14 @@ function parseScope(params: URLSearchParams, pathname: string): PullScope {
       return { kind: 'repo', repo };
     }
   }
-  return params.get('scope') === 'pinned' ? { kind: 'pinned' } : ALL_SCOPE;
+  switch (params.get('scope')) {
+    case 'pinned':
+      return { kind: 'pinned' };
+    case 'owned':
+      return { kind: 'owned' };
+    default:
+      return ALL_SCOPE;
+  }
 }
 
 // ?involves= is "anyone", "me" (every involvement, spelled out because a
@@ -192,8 +203,8 @@ export function writePullsPageState(url: URL, state: PullsPageState): URL {
   params.delete('bucket');
   params.delete('repo');
   params.delete('scope');
-  if (state.scope.kind === 'pinned') {
-    params.set('scope', 'pinned');
+  if (state.scope.kind === 'pinned' || state.scope.kind === 'owned') {
+    params.set('scope', state.scope.kind);
   }
   if (audiencesEqual(state.involves, defaultAudience(state.scope))) {
     params.delete('involves');

@@ -10,6 +10,7 @@ import {
   IconCommitArrow,
   IconFileTree,
   IconFolder,
+  IconPerson,
   IconPin,
   IconX,
 } from '@pierre/icons';
@@ -93,6 +94,7 @@ const ICONS: Record<PaletteIcon, typeof IconBranch> = {
   recent: IconClockArrow,
   repo: IconFolder,
   'scope-all': IconFileTree,
+  'scope-owned': IconPerson,
   'scope-pinned': IconPin,
   tag: IconBookmark,
 };

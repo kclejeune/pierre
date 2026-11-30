@@ -1,4 +1,4 @@
-import { IconFileTree, IconFolder, IconPin } from '@pierre/icons';
+import { IconFileTree, IconFolder, IconPerson, IconPin } from '@pierre/icons';
 
 import { cn } from '@/lib/cn';
 import type { PullScope } from '@/lib/pullScopes';
@@ -41,6 +41,8 @@ export function ScopeIcon({
       return <IconFolder className={className} />;
     case 'pinned':
       return <IconPin className={className} />;
+    case 'owned':
+      return <IconPerson className={className} />;
     case 'all':
       return <IconFileTree className={className} />;
   }

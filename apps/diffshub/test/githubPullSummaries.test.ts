@@ -225,14 +225,32 @@ describe('parseActivePullsPayload', () => {
 describe('buildActiveSearchQuery', () => {
   test('ORs every involvement by default', () => {
     expect(buildActiveSearchQuery({ involves: [], text: OPEN })).toBe(
-      'is:open is:pr archived:false (user-review-requested:@me OR author:@me OR (reviewed-by:@me -author:@me) OR (commenter:@me -author:@me) OR assignee:@me)'
+      'is:open is:pr archived:false (user-review-requested:@me OR author:@me OR (reviewed-by:@me -author:@me) OR (commenter:@me -author:@me) OR mentions:@me OR assignee:@me)'
     );
+  });
+
+  // GHE drops most matches when user:@me sits inside the involvement OR
+  // group, so the owned scope is always AND-ed after it.
+  test('AND-s the owned scope after the audience', () => {
+    expect(
+      buildActiveSearchQuery({ involves: [], owned: true, text: OPEN })
+    ).toBe(
+      'is:open is:pr archived:false (user-review-requested:@me OR author:@me OR (reviewed-by:@me -author:@me) OR (commenter:@me -author:@me) OR mentions:@me OR assignee:@me) user:@me'
+    );
+    expect(
+      buildActiveSearchQuery({ involves: 'anyone', owned: true, text: OPEN })
+    ).toBe('is:open is:pr archived:false user:@me');
   });
 
   test('narrows to the selected involvements', () => {
     expect(buildActiveSearchQuery({ involves: ['authored'], text: OPEN })).toBe(
       'is:open is:pr archived:false author:@me'
     );
+    // Mentions count on the viewer's own pulls too, as GitHub's involves:
+    // does, so the term has no -author:@me.
+    expect(
+      buildActiveSearchQuery({ involves: ['mentioned'], text: OPEN })
+    ).toBe('is:open is:pr archived:false mentions:@me');
     expect(
       buildActiveSearchQuery({
         involves: ['reviewed', 'commented'],
@@ -353,7 +371,7 @@ describe('parsePullInvolvements', () => {
   test('folds a full selection into the empty "all" selection', () => {
     expect(
       parsePullInvolvements(
-        'review-requested,authored,reviewed,commented,assigned'
+        'review-requested,authored,reviewed,commented,mentioned,assigned'
       )
     ).toEqual([]);
   });
@@ -498,6 +516,7 @@ describe('GET /api/github-pulls', () => {
       401
     );
     expect((await list('involves=anyone&q=org%3Aacme')).status).toBe(401);
+    expect((await list('involves=anyone&owned=1')).status).toBe(401);
   });
 
   // A page whose every hit the GitHub App can't read is read past, so the

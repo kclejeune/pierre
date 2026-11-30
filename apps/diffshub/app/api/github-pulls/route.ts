@@ -9,6 +9,7 @@ import {
   mergeActivePullsResponses,
   parseActivePullsPayload,
   parsePullInvolvements,
+  PULL_INVOLVEMENTS,
   type PullAudience,
 } from '@/lib/githubPullSummaries';
 import {
@@ -41,7 +42,8 @@ import { credentialCacheScope } from '@/lib/serverLRU';
 
 // Pull request lists for the /pulls dashboard: one GraphQL search per page,
 // built from the viewer's involvement terms (?involves=, or "anyone"), an
-// optional repository scope (?repos=), the query bar's GitHub search text
+// optional repository scope (?repos=, or ?owned=1 for the viewer's own
+// repositories), the query bar's GitHub search text
 // (?q=), muted authors to leave out (?mute=), and a page cursor (?cursor=)
 // echoed back from the previous page.
 
@@ -64,8 +66,7 @@ async function handleGET(request: NextRequest) {
   if (involves == null) {
     return createJSONResponse(
       {
-        error:
-          'involves must be anyone or list review-requested, authored, reviewed, commented, or assigned.',
+        error: `involves must be anyone or list ${PULL_INVOLVEMENTS.join(', ')}.`,
       },
       { status: 400 }
     );
@@ -78,6 +79,7 @@ async function handleGET(request: NextRequest) {
       { status: 400 }
     );
   }
+  const owned = params.get('owned') === '1';
   // Requests from before the query bar existed carry no ?q=; they listed
   // open pulls, which is also the bar's default.
   const text = (params.get('q') ?? DEFAULT_QUERY_TEXT).trim();
@@ -94,12 +96,13 @@ async function handleGET(request: NextRequest) {
   if (
     involves === 'anyone' &&
     repos.length === 0 &&
+    !owned &&
     !hasNarrowingQualifier(text)
   ) {
     return createJSONResponse(
       {
         error:
-          'involves=anyone needs repos or a repo:, org:, or user: qualifier.',
+          'involves=anyone needs repos, owned=1, or a repo:, org:, or user: qualifier.',
       },
       { status: 400 }
     );
@@ -175,6 +178,7 @@ async function handleGET(request: NextRequest) {
     involves,
     mutedAuthors,
     mutedBranches,
+    owned,
     repos,
     reviewRequests,
     mutedOnly,

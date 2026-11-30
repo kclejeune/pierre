@@ -121,6 +121,14 @@ describe('/api/github-suggest pull-search', () => {
     );
   });
 
+  test('owned=1 keeps the search to repositories the viewer owns', async () => {
+    const sent = stubGitHub({ items: [] });
+    await searchPulls({ q: '83', owned: '1' });
+    expect(new URL(sent[0] ?? '').searchParams.get('q')).toBe(
+      '83 is:pr archived:false user:@me'
+    );
+  });
+
   test('an empty repos list searches nothing', async () => {
     const sent = stubGitHub({ items: [] });
     const response = await searchPulls({ q: 'fix', repos: '' });

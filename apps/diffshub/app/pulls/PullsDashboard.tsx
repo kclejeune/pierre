@@ -568,17 +568,25 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
       onChange={(next) => updatePage({ ...page, involves: next })}
     />
   );
-  const teamToggle = usesReviewRequests && (
+  // Always shown, so the rail doesn't jump as involvements toggle; disabled
+  // while the selection has no review-request term for it to widen.
+  const teamToggle = (
     <label
       className={cn(
-        'text-muted-foreground flex cursor-pointer items-center gap-2 text-xs',
+        'text-muted-foreground flex items-center gap-2 text-xs',
+        usesReviewRequests ? 'cursor-pointer' : 'opacity-50',
         railLayout && 'justify-between px-2'
       )}
-      title="Also count review requests sent to teams you're on"
+      title={
+        usesReviewRequests
+          ? "Also count review requests sent to teams you're on"
+          : 'Applies when Review requests or Involves me is selected'
+      }
     >
       Team requests
       <Switch
         checked={page.reviewRequests === 'teams'}
+        disabled={!usesReviewRequests}
         onCheckedChange={(checked) =>
           updatePage({
             ...page,

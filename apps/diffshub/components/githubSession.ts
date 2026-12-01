@@ -53,6 +53,13 @@ export function readStoredGitHubToken(): string {
   }
 }
 
+// The stored token for fetch helpers that take one, or undefined when none
+// is saved (an anonymous request).
+export function storedGitHubToken(): string | undefined {
+  const token = readStoredGitHubToken();
+  return token === '' ? undefined : token;
+}
+
 // The stored token as request headers: a Bearer Authorization header when a
 // token is saved, empty otherwise. The single client-side spelling of
 // "attach my token if I have one".

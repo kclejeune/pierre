@@ -7,10 +7,10 @@ import {
   parsePullInvolvements,
   type PullAudience,
   type PullInvolvement,
-  pullKey,
   type ReviewRequestScope,
 } from './githubPullSummaries';
 import { isValidRepoName } from './pinnedRepos';
+import type { PullRequestRef } from './pullCommentsClient';
 import { hasNarrowingQualifier, stripPullTypeTerms } from './pullSearchQuery';
 import { pullsListPathname, readPullsPathRepo } from './pullsListPath';
 
@@ -251,15 +251,15 @@ export function buildPullsRepoPath(repo: string): string {
 // selecting a row must not refetch the list or add a history entry.
 const PREVIEW_PARAM = 'pull';
 
-// The previewed pull's key (pullKey's owner/repo#number form) from a /pulls
-// search string, or null when absent or malformed.
-export function readPreviewPullKey(search: string): string | null {
+// The previewed pull (?pull=owner/repo/number) from a /pulls search string,
+// or null when absent or malformed.
+export function readPreviewPullRef(search: string): PullRequestRef | null {
   const value = new URLSearchParams(search).get(PREVIEW_PARAM);
   const match = value?.match(/^(([^/]+)\/([^/]+))\/(\d+)$/);
   if (match == null || !isValidRepoName(match[1])) {
     return null;
   }
-  return pullKey({ number: match[4], owner: match[2], repo: match[3] });
+  return { number: match[4], owner: match[2], repo: match[3] };
 }
 
 // Writes (or, for null, removes) the previewed pull on `url`'s params.

@@ -56,6 +56,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/DropdownMenu';
 import { useGitHubEnvironment } from '@/components/GitHubEnvironmentProvider';
+import { storedGitHubToken } from '@/components/githubSession';
 import { GitHubTokenControl } from '@/components/GitHubTokenControl';
 import { PullBatchBar, usePullBatch } from '@/components/PullBatchBar';
 import { FilterTrigger, PullFilterMenus } from '@/components/PullFilterMenus';
@@ -100,6 +101,7 @@ import {
   type PullInvolvement,
   pullKey,
   type PullSummary,
+  pullSummaryFromDetails,
   staleMutingApplies,
 } from '@/lib/githubPullSummaries';
 import {
@@ -125,6 +127,7 @@ import {
 import { isPageShortcutEvent } from '@/lib/platform';
 import { PrefetchGroup } from '@/lib/prefetchStore';
 import { buildPullRows, groupPulls } from '@/lib/pullGroups';
+import { prefetchPullInfo } from '@/lib/pullInfoClient';
 import {
   pullQueueId,
   type PullQueueItem,
@@ -138,7 +141,7 @@ import {
   type MutedView,
   type PullScope,
   type PullsPageState,
-  readPreviewPullKey,
+  readPreviewPullRef,
   readPullsPageState,
   resolveAudience,
   scopeRepos,
@@ -242,6 +245,13 @@ function usePullsPageState() {
   return [state, update] as const;
 }
 
+// The current /pulls path and query with ?pull= set to `pull` (dropped for
+// null, which leaves just the list's filters, naming the list on screen).
+function listPath(pull: PullSummary | null): string {
+  const url = writePreviewPull(new URL(window.location.href), pull);
+  return `${url.pathname}${url.search}`;
+}
+
 // The pull shown in the preview pane, mirrored into ?pull= so a refresh
 // reopens it. Kept as the row's summary (not just its key) so the pane stays
 // put while the list refetches or filters change around it; that summary is
@@ -249,18 +259,24 @@ function usePullsPageState() {
 // from the URL waits for the list: the returned restore callback (fed every
 // fetched pull, including ones folded into a collapsed group) previews the
 // matching pull once it appears. If the list finishes loading without it
-// (say it was on a later page) the pane stays closed and the URL is left
-// for the next selection to replace. Back and Forward restore the key their
+// (closed since the link was shared, on a later page, or outside the
+// filters) the pull is loaded on its own and previewed from its details, so
+// a shared link still opens it. Back and Forward restore the key their
 // entry names the same way. Any explicit selection, including closing the
 // pane, supersedes a pending restore.
 function usePersistedPreview() {
   const [preview, setPreviewState] = useState<PullSummary | null>(null);
-  const pendingKey = useRef(readPreviewPullKey(window.location.search));
-  // The fetched pulls last fed to `restorePreview`, so a history entry can
-  // restore its preview from the list already on screen.
-  const lastPulls = useRef<readonly PullSummary[]>([]);
+  // The ?pull= this page is waiting to preview, read fresh on load and on
+  // each history step, so object identity tells one wait from the next.
+  const pending = useRef(readPreviewPullRef(window.location.search));
+  // The rows last fed to `restorePreview` and the list path they belong to.
+  const lastList = useRef<{
+    pulls: readonly PullSummary[];
+    loading: boolean;
+    url: string;
+  }>({ pulls: [], loading: true, url: '' });
   const setPreview = useCallback((pull: PullSummary | null) => {
-    pendingKey.current = null;
+    pending.current = null;
     setPreviewState(pull);
     window.history.replaceState(
       window.history.state,
@@ -268,37 +284,66 @@ function usePersistedPreview() {
       writePreviewPull(new URL(window.location.href), pull)
     );
   }, []);
-  // Previews the pending key's pull if `pulls` has it; the URL already
-  // names it, so only the state changes.
-  const matchPending = useCallback((pulls: readonly PullSummary[]) => {
-    const key = pendingKey.current;
-    const match =
-      key == null ? undefined : pulls.find((pull) => pullKey(pull) === key);
-    if (match != null) {
-      pendingKey.current = null;
-      setPreviewState(match);
-    }
-    return match != null;
-  }, []);
-  const restorePreview = useCallback(
-    (pulls: readonly PullSummary[], loading: boolean) => {
-      lastPulls.current = pulls;
-      if (!matchPending(pulls) && !loading) {
-        pendingKey.current = null;
+  // Previews the pending pull from `pulls` (the URL already names the pull,
+  // so only the state changes). Once `settled` (the list is done loading
+  // without it), the pull is loaded from /api/pull-info and previewed unless
+  // a selection superseded the wait meanwhile; one that can't be read leaves
+  // the pane closed. The load goes through the prefetch store, so the pane's
+  // own read of the pull takes this response, and repeat calls while it's in
+  // flight share one request.
+  const matchPending = useCallback(
+    (pulls: readonly PullSummary[], settled: boolean) => {
+      const ref = pending.current;
+      if (ref == null) {
+        return;
       }
+      const key = pullKey(ref);
+      const match = pulls.find((pull) => pullKey(pull) === key);
+      if (match != null) {
+        pending.current = null;
+        setPreviewState(match);
+      } else if (settled) {
+        void prefetchPullInfo(ref, storedGitHubToken())
+          .then((info) => {
+            if (pending.current === ref && info.details != null) {
+              setPreviewState(pullSummaryFromDetails(ref, info.details));
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (pending.current === ref) {
+              pending.current = null;
+            }
+          });
+      }
+    },
+    []
+  );
+  // The list's rows report: `pulls` are the rows of the list at `url`.
+  const restorePreview = useCallback(
+    (pulls: readonly PullSummary[], loading: boolean, url: string) => {
+      lastList.current = { pulls, loading, url };
+      matchPending(pulls, !loading);
     },
     [matchPending]
   );
   useEffect(() => {
     const onPopState = () => {
-      const key = readPreviewPullKey(window.location.search);
+      const ref = readPreviewPullRef(window.location.search);
+      const key = ref == null ? null : pullKey(ref);
       setPreviewState((current) =>
         current != null && pullKey(current) === key ? current : null
       );
-      pendingKey.current = key;
-      // The entry's list may already be on screen; otherwise its rows
-      // restore the preview once they load.
-      matchPending(lastPulls.current);
+      pending.current = ref;
+      // The entry's list may already be on screen. When the entry names a
+      // different list, the rows on screen may be the outgoing one's: match
+      // against them, but don't count them as settled, so the fallback waits
+      // for the destination rows instead of starting early. lastList itself
+      // keeps only what the rows reported: if the destination's search is
+      // identical, its rows never report again, and a guard stored there
+      // would never clear.
+      const last = lastList.current;
+      matchPending(last.pulls, !last.loading && last.url === listPath(null));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -343,6 +388,13 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
     index: number;
     total: number;
   } | null>(null);
+  // The quick look shows the previewed pull, so it closes whenever the
+  // preview is cleared (a scope switch, Back, or closing the pane); left open,
+  // the next row selection would reopen it at a stale position. Adjusted
+  // during render rather than in an effect, so no frame paints the mismatch.
+  if (preview == null && quickLook != null) {
+    setQuickLook(null);
+  }
   // Bumped when the preview pane changed a pull, so the list refetches.
   const [listVersion, setListVersion] = useState(0);
   // The list's rows on screen, kept current by PullList (J/K, the quick
@@ -366,15 +418,27 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
     (pull: PullSummary) => {
       recordRecentDiff({ path: pull.viewerPath, title: pull.title });
       // The way back previews the pull that was opened.
-      const list = writePreviewPull(new URL(window.location.href), pull);
       // Saved under the id the rows' links already carry.
       savePullQueue(queueIdRef.current, {
         items: toQueueItems(queueRef.current),
-        listPath: `${list.pathname}${list.search}`,
+        listPath: listPath(pull),
       });
     },
     [queueIdRef]
   );
+  // The list's filters: `page` written onto the URL, without the previewed
+  // pull.
+  const listUrl = useMemo(() => {
+    const url = writePreviewPull(
+      writePullsPageState(new URL(window.location.href), page),
+      null
+    );
+    return `${url.pathname}${url.search}`;
+  }, [page]);
+  // A dependency on the list URL makes PullList report again whenever the
+  // URL changes, even when two URLs search the same thing (a lone pinned
+  // repository and its own scope) and the rows stay put, so a pending
+  // ?pull= restore always hears which list is on screen.
   const onRowsChange = useCallback(
     (
       rows: readonly PullSummary[],
@@ -382,16 +446,24 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
       loading: boolean
     ) => {
       queueRef.current = rows;
-      // The list's filters (its URL without the previewed pull) are part of
-      // the id, so a different filter showing the same rows gets its own.
-      const list = writePreviewPull(new URL(window.location.href), null);
-      setQueueId(
-        pullQueueId(toQueueItems(rows), `${list.pathname}${list.search}`)
-      );
-      restorePreview(fetched, loading);
+      // The filters are part of the id, so a different filter showing the
+      // same rows gets its own.
+      setQueueId(pullQueueId(toQueueItems(rows), listUrl));
+      restorePreview(fetched, loading, listUrl);
     },
-    [restorePreview]
+    [listUrl, restorePreview]
   );
+  // The pinned scope with nothing pinned shows a hint instead of a list, so
+  // it hands the preview restore an empty, finished list itself (a shared
+  // ?pull= link there then loads the pull on its own). Waits for the pin read, since pins
+  // that haven't loaded yet look the same as none.
+  const noPinnedList =
+    hydrated && page.scope.kind === 'pinned' && pinned.length === 0;
+  useEffect(() => {
+    if (noPinnedList) {
+      restorePreview([], false, listUrl);
+    }
+  }, [listUrl, noPinnedList, restorePreview]);
 
   // J/K move the preview one row at a time, so the rows on either side of
   // the previewed pull are the likeliest next selections: their data is
@@ -493,6 +565,10 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
     // Each scope starts on its own default chips (yours across everything,
     // everyone's inside chosen repos); the search text carries over.
     updatePage({ ...page, involves: defaultAudience(scope), scope }, 'push');
+    // A new scope is a new list, so its entry starts without the previewed
+    // pull. This runs after the push, so the entry left behind keeps ?pull=
+    // for Back.
+    setPreview(null);
   };
   const applyText = (text: string) => updatePage({ ...page, text });
   usePullsPaletteContext(pinned, page.scope, selectScope, page.text, applyText);
@@ -598,7 +674,7 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
   );
   const list = (
     <PullQueueIdContext value={queueId}>
-      {page.scope.kind === 'pinned' && pinned.length === 0 ? (
+      {noPinnedList ? (
         <div className={cn(SECTION_CARD_CLASS, 'px-4 py-6 text-sm')}>
           <p className="font-medium">No pinned repositories yet.</p>
           <p className="text-muted-foreground mt-1">

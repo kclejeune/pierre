@@ -13,7 +13,7 @@ import { AppPermissionsProvider } from './AppPermissionsContext';
 import { revealScrollbarWhileScrolling } from './autoHideScrollbar';
 import { Button } from './Button';
 import { useGitHubEnvironment } from './GitHubEnvironmentProvider';
-import { readStoredGitHubToken } from './githubSession';
+import { storedGitHubToken } from './githubSession';
 import {
   LabelChip,
   PANEL_GRID_CLASS,
@@ -60,11 +60,6 @@ import type { ConversationCounts } from '@/lib/pullOverview';
 const PANE_CLASS =
   'bg-background flex h-full min-h-0 flex-col overflow-hidden rounded-lg border';
 
-function getStoredToken(): string | undefined {
-  const token = readStoredGitHubToken();
-  return token === '' ? undefined : token;
-}
-
 // Starts the requests the preview pane makes for `pull` (its info, the
 // details supplement for its head, and its review thread states), so
 // selecting it shows the details without waiting on GitHub. The three start
@@ -75,7 +70,7 @@ function getStoredToken(): string | undefined {
 // the pane's own fetch to retry and report.
 export function prefetchPullPreview(pull: PullSummary, group?: PrefetchGroup) {
   const pullRequest = pullRequestRef(pull);
-  const token = getStoredToken();
+  const token = storedGitHubToken();
   const info = prefetchPullInfo(pullRequest, token, group);
   if (pull.headSha != null) {
     prefetchPullDetailsSupplement(pullRequest, pull.headSha, token, group);
@@ -214,7 +209,7 @@ function LoadedPreview({
     [number, owner, repo]
   );
   // Module-level, so its identity is stable across renders.
-  const getGitHubToken = getStoredToken;
+  const getGitHubToken = storedGitHubToken;
   // Bumped by Retry; usePullInfo refetches (bypassing its cache) when it
   // changes.
   const [attempt, setAttempt] = useState(0);
@@ -227,7 +222,7 @@ function LoadedPreview({
   });
   const conversations = useConversationCounts(pullRequest, tokenVersion);
   const model = usePullDetailsModel({
-    canWrite: getStoredToken() != null,
+    canWrite: storedGitHubToken() != null,
     conversations,
     getGitHubToken,
     githubTokenVersion: tokenVersion,
@@ -530,7 +525,7 @@ function useConversationCounts(
   const [counts, setCounts] = useState<ConversationCounts | null>(null);
   useEffect(() => {
     setCounts(null);
-    const token = getStoredToken();
+    const token = storedGitHubToken();
     if (token == null) {
       setCounts({ kind: 'unavailable' });
       return;

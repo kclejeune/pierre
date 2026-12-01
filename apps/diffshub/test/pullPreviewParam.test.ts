@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { pullKey } from '@/lib/githubPullSummaries';
 import {
-  readPreviewPullKey,
+  readPreviewPullRef,
   readPullsPageState,
   writePreviewPull,
   writePullsPageState,
@@ -11,14 +10,18 @@ import {
 describe('previewed pull URL param', () => {
   const pull = { number: 56, owner: 'acme', repo: 'widgets' };
 
-  test('round-trips to the same key the list rows use', () => {
+  test('round-trips to the pull reference', () => {
     const url = writePreviewPull(
       new URL('https://x.test/pulls?q=is%3Aopen'),
       pull
     );
     expect(url.searchParams.get('pull')).toBe('acme/widgets/56');
     expect(url.searchParams.get('q')).toBe('is:open');
-    expect(readPreviewPullKey(url.search)).toBe(pullKey(pull));
+    expect(readPreviewPullRef(url.search)).toEqual({
+      number: '56',
+      owner: 'acme',
+      repo: 'widgets',
+    });
   });
 
   test('null removes it', () => {
@@ -32,7 +35,7 @@ describe('previewed pull URL param', () => {
   test('malformed values read as no preview', () => {
     for (const value of ['', 'acme/widgets', 'acme/widgets/x', '56']) {
       expect(
-        readPreviewPullKey(`?pull=${encodeURIComponent(value)}`)
+        readPreviewPullRef(`?pull=${encodeURIComponent(value)}`)
       ).toBeNull();
     }
   });

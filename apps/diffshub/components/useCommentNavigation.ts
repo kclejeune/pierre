@@ -45,7 +45,7 @@ export function useCommentNavigation(
   );
   const isTarget = useCallback(
     (comment: DiffsHubSavedCommentEntry) =>
-      comment.resolved !== true &&
+      comment.threadState?.isResolved !== true &&
       (includeDrafts || comment.reviewThread === true),
     [includeDrafts]
   );

@@ -33,9 +33,10 @@ export function createThreadSavedCommentEvent(
     participants,
     range: thread.range,
     replyCount: thread.comments.length - 1,
-    ...(thread.state?.isResolved === true ? { resolved: true as const } : {}),
     reviewThread: true,
     side: thread.side,
+    threadRootId: thread.rootId,
+    ...(thread.state != null ? { threadState: thread.state } : {}),
   };
 }
 

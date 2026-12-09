@@ -1461,7 +1461,7 @@ function countSidebarConversations(
     for (const comment of section.comments) {
       if (comment.reviewThread === true) {
         total += 1;
-        if (comment.resolved === true) {
+        if (comment.threadState?.isResolved === true) {
           resolved += 1;
         }
       }

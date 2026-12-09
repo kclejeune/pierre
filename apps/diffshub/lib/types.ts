@@ -207,12 +207,15 @@ export interface DiffsHubSavedCommentEvent {
   participants: CommentAuthor[];
   range: SelectedLineRange;
   replyCount: number;
-  // Set on GitHub threads marked resolved, so the sidebar can say so.
-  resolved?: true;
   // Set on GitHub review threads (not local or pending-review comments), so
   // the pull overview can count conversations.
   reviewThread?: true;
   side: AnnotationSide;
+  // A GitHub review thread's root comment id (REST) and, once read, its
+  // resolution state, so the sidebar row can show it as resolved and
+  // resolve or reopen it.
+  threadRootId?: number;
+  threadState?: PullReviewThreadState;
 }
 
 export interface DiffsHubDeletedCommentEvent {
@@ -245,9 +248,11 @@ export interface DiffsHubSavedCommentEntry {
   participants: CommentAuthor[];
   range: SelectedLineRange;
   replyCount: number;
-  resolved?: true;
   reviewThread?: true;
   side: AnnotationSide;
+  // See DiffsHubSavedCommentEvent.
+  threadRootId?: number;
+  threadState?: PullReviewThreadState;
 }
 
 export interface DiffsHubSavedCommentItem {

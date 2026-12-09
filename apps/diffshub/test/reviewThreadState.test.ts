@@ -107,10 +107,10 @@ describe('applyReviewThreadStates', () => {
       new Map([[7, resolvedState]])
     );
     expect(
-      createThreadSavedCommentEvent(fileDiff, 'item', resolved).resolved
-    ).toBe(true);
+      createThreadSavedCommentEvent(fileDiff, 'item', resolved).threadState
+    ).toEqual(resolvedState);
     expect(
-      createThreadSavedCommentEvent(fileDiff, 'item', open).resolved
+      createThreadSavedCommentEvent(fileDiff, 'item', open).threadState
     ).toBeUndefined();
   });
 });

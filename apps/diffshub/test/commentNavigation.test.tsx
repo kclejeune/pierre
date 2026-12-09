@@ -39,6 +39,20 @@ function comment(key: string, lineNumber: number): DiffsHubSavedCommentEntry {
   };
 }
 
+// `entry` as a thread GitHub reports resolved.
+function resolve(entry: DiffsHubSavedCommentEntry): DiffsHubSavedCommentEntry {
+  return {
+    ...entry,
+    threadState: {
+      isResolved: true,
+      nodeId: `T_${entry.key}`,
+      resolvedBy: 'octo',
+      viewerCanResolve: false,
+      viewerCanUnresolve: true,
+    },
+  };
+}
+
 // Two files in diff order, threads in line order within each.
 const SECTIONS: DiffsHubSavedCommentItem[] = [
   {
@@ -191,7 +205,7 @@ describe('useCommentNavigation', () => {
     mount([
       {
         ...first,
-        comments: [comment('a:1', 3), { ...comment('a:2', 9), resolved: true }],
+        comments: [comment('a:1', 3), resolve(comment('a:2', 9))],
       },
       second,
     ]);
@@ -203,7 +217,7 @@ describe('useCommentNavigation', () => {
 
     // Picked in the sidebar, the resolved thread has no stepper position but
     // steps continue from it in both directions.
-    act(() => navigation().select({ ...comment('a:2', 9), resolved: true }));
+    act(() => navigation().select(resolve(comment('a:2', 9))));
     expect(navigation().position).toBe(-1);
     expect(navigation().next?.key).toBe('b:1');
     expect(navigation().previous?.key).toBe('a:1');

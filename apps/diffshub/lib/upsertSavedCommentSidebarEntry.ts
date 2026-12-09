@@ -26,9 +26,10 @@ export function upsertSavedCommentSidebarEntry(
     participants: entry.participants,
     range: entry.range,
     replyCount: entry.replyCount,
-    ...(entry.resolved === true ? { resolved: true as const } : {}),
     ...(entry.reviewThread === true ? { reviewThread: true as const } : {}),
     side: entry.side,
+    ...(entry.threadRootId != null ? { threadRootId: entry.threadRootId } : {}),
+    ...(entry.threadState != null ? { threadState: entry.threadState } : {}),
   };
 
   const nextSections = [...sections];

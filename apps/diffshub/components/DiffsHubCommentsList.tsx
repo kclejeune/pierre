@@ -366,7 +366,7 @@ function filterCommentSections(
   }
   const keep = (comment: DiffsHubSavedCommentEntry) =>
     filter === 'unresolved'
-      ? comment.resolved !== true
+      ? comment.threadState?.isResolved !== true
       : isViewer(comment.author.login, viewerLogin) ||
         comment.participants.some((participant) =>
           isViewer(participant.login, viewerLogin)
@@ -826,8 +826,9 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
       allSections.reduce(
         (count, section) =>
           count +
-          section.comments.filter((comment) => comment.resolved !== true)
-            .length,
+          section.comments.filter(
+            (comment) => comment.threadState?.isResolved !== true
+          ).length,
         0
       ),
     [allSections]
@@ -994,7 +995,7 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
                       author={comment.author}
                       trailing={
                         (comment.detached?.outdated === true ||
-                          comment.resolved === true) && (
+                          comment.threadState?.isResolved === true) && (
                           <span className="inline-flex shrink-0 items-center gap-2 text-[12px]">
                             {comment.detached?.outdated === true && (
                               <span
@@ -1004,7 +1005,7 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
                                 Outdated
                               </span>
                             )}
-                            {comment.resolved === true && (
+                            {comment.threadState?.isResolved === true && (
                               <span className="inline-flex items-center gap-1">
                                 <IconCheck size={12} aria-hidden />
                                 Resolved

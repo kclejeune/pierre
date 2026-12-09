@@ -104,10 +104,30 @@ describe('buildDetachedCommentSections', () => {
       lineNumber: 40,
       lineType: 'context',
       replyCount: 1,
-      resolved: true,
       reviewThread: true,
+      // The Comments list's resolve toggle acts on these.
+      threadRootId: 1,
+      threadState: resolved,
     });
     expect(section?.comments[0]?.participants).toHaveLength(2);
+  });
+
+  test('an outdated file-level thread on a file the diff lacks can still be resolved', () => {
+    const open = { ...resolved, isResolved: false, resolvedBy: null };
+    const [section] = buildDetachedCommentSections({
+      commentFileByItemId,
+      pathToItemId,
+      states: new Map([[3, open]]),
+      threads: [
+        [createComment({ id: 3, path: 'src/removed.ts', subjectType: 'file' })],
+      ],
+    });
+    expect(section?.comments[0]).toMatchObject({
+      detached: { fileInDiff: false },
+      lineType: 'file',
+      threadRootId: 3,
+      threadState: open,
+    });
   });
 
   test('gives a file the diff lacks its own section, after the diff', () => {
@@ -123,7 +143,7 @@ describe('buildDetachedCommentSections', () => {
       detached: { fileInDiff: false, outdated: false },
       lineNumber: 10,
     });
-    expect(section?.comments[0]?.resolved).toBeUndefined();
+    expect(section?.comments[0]?.threadState).toBeUndefined();
   });
 
   test('falls back to a file-level row without any line', () => {

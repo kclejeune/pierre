@@ -110,6 +110,7 @@ function createDetachedEntry(
     current?.side ??
     (root.side == null ? 'additions' : toAnnotationSide(root.side));
   const lineNumber = line ?? 0;
+  const state = states?.get(root.id);
   return {
     author: root.author,
     detached: {
@@ -128,10 +129,9 @@ function createDetachedEntry(
     participants: uniqueCommentAuthors(comments),
     range: current?.range ?? { end: lineNumber, side, start: lineNumber },
     replyCount: comments.length - 1,
-    ...(states?.get(root.id)?.isResolved === true
-      ? { resolved: true as const }
-      : {}),
     reviewThread: true,
     side,
+    threadRootId: root.id,
+    ...(state != null ? { threadState: state } : {}),
   };
 }

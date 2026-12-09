@@ -100,6 +100,12 @@ import type {
   SavedCommentMetadata,
   ThreadCommentMetadata,
 } from '@/lib/types';
+import { updateViewerDiffItem } from '@/lib/updateViewerDiffItem';
+import {
+  findViewerThreadAnnotation,
+  replaceViewerAnnotation,
+  updateViewerThread,
+} from '@/lib/viewerThreadAnnotations';
 
 const EMPTY_DOC_COMMENTS: DiffLineAnnotation<CommentMetadata>[] = [];
 
@@ -121,24 +127,6 @@ function isDocOwnedComment(
     annotation.metadata.kind !== 'doc' &&
     annotation.side === getDocAnnotationSide(item.fileDiff)
   );
-}
-
-function updateViewerDiffItem(
-  viewer: CodeViewHandle<CommentMetadata, undefined>,
-  itemId: string,
-  updateItem: (item: CodeViewDiffItem<CommentMetadata>) => boolean
-): CodeViewDiffItem<CommentMetadata> | undefined {
-  const item = viewer.getItem(itemId);
-  if (item == null || !isDiffItem(item)) {
-    return undefined;
-  }
-
-  if (!updateItem(item)) {
-    return undefined;
-  }
-
-  incrementItemVersion(item);
-  return viewer.updateItem(item) ? item : undefined;
 }
 
 interface ActiveDraftComment {
@@ -457,38 +445,6 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
     }
   );
 
-  // Swaps the annotation with the given key for `nextAnnotation` (or removes
-  // it when null) and returns the updated item.
-  const replaceAnnotation = (
-    viewer: CodeViewHandle<CommentMetadata, undefined>,
-    itemId: string,
-    key: string,
-    nextAnnotation: DiffLineAnnotation<CommentMetadata> | null
-  ) =>
-    updateViewerDiffItem(viewer, itemId, (item) => {
-      if (item.annotations == null) {
-        return false;
-      }
-      const nextAnnotations =
-        nextAnnotation == null
-          ? item.annotations.filter(
-              (annotation) => annotation.metadata.key !== key
-            )
-          : item.annotations.map((annotation) =>
-              annotation.metadata.key === key ? nextAnnotation : annotation
-            );
-      const didChange =
-        nextAnnotations.length !== item.annotations.length ||
-        nextAnnotations.some(
-          (annotation, index) => annotation !== item.annotations?.[index]
-        );
-      if (!didChange) {
-        return false;
-      }
-      item.annotations = nextAnnotations;
-      return true;
-    });
-
   const finishDraft = (itemId: string, key: string) => {
     const { current: activeDraft } = activeDraftRef;
     if (activeDraft?.itemId === itemId && activeDraft.key === key) {
@@ -534,7 +490,12 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         range: draftAnnotation.metadata.range,
       },
     };
-    const updatedItem = replaceAnnotation(viewer, itemId, key, savedAnnotation);
+    const updatedItem = replaceViewerAnnotation(
+      viewer,
+      itemId,
+      key,
+      savedAnnotation
+    );
     if (updatedItem == null) {
       return null;
     }
@@ -630,7 +591,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
           );
           const thread = createPullReviewThread(comment);
           if (thread != null) {
-            const updatedItem = replaceAnnotation(
+            const updatedItem = replaceViewerAnnotation(
               viewer,
               itemId,
               key,
@@ -694,19 +655,12 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   // diff load), so it can't grow across pull requests.
   const [expandedThreads] = useState(() => new Set<string>());
 
-  // A thread annotation in a mounted item, by card key.
+  // A thread annotation in a mounted item, by card key, with its viewer.
   const findThreadAnnotation = (itemId: string, key: string) => {
     const { current: viewer } = viewerRef;
-    const item = viewer?.getItem(itemId);
-    if (viewer == null || item == null || !isDiffItem(item)) {
-      return null;
-    }
-    const annotation = item.annotations?.find(
-      (candidate) => candidate.metadata.key === key
-    );
-    return annotation != null && isThreadAnnotation(annotation)
-      ? { annotation, item, viewer }
-      : null;
+    const found =
+      viewer == null ? null : findViewerThreadAnnotation(viewer, itemId, key);
+    return found == null ? null : { ...found, viewer };
   };
 
   // findThreadAnnotation for the reply/edit/delete handlers below, plus the
@@ -719,32 +673,16 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       : { ...found, pullRequest, token };
   };
 
-  // Applies `update` to a thread annotation's current thread, read at apply
-  // time rather than captured before a request, so a write that finishes late
-  // (a reply landing after a resolve) can't put back a stale copy over
-  // changes made meanwhile. `update` returning null removes the card. Returns
-  // the updated thread (null when removed) and its item, or null when the card
-  // is gone.
+  // updateViewerThread on this viewer.
   const updateThread = (
     itemId: string,
     key: string,
     update: (thread: PullReviewThread) => PullReviewThread | null
   ) => {
-    const found = findThreadAnnotation(itemId, key);
-    if (found == null) {
-      return null;
-    }
-    const { annotation, item, viewer } = found;
-    const thread = update(annotation.metadata.thread);
-    replaceAnnotation(
-      viewer,
-      itemId,
-      key,
-      thread == null
-        ? null
-        : { ...annotation, metadata: { ...annotation.metadata, thread } }
-    );
-    return { item, thread };
+    const { current: viewer } = viewerRef;
+    return viewer == null
+      ? null
+      : updateViewerThread(viewer, itemId, key, update);
   };
 
   // A thread with one comment patched.
@@ -985,7 +923,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         ...annotation,
         metadata: { ...annotation.metadata, message },
       };
-      const updatedItem = replaceAnnotation(
+      const updatedItem = replaceViewerAnnotation(
         viewer,
         itemId,
         key,

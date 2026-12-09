@@ -39,14 +39,12 @@ import { DraftAnnotation } from './DraftAnnotation';
 import { ExampleAnnotation } from './ExampleAnnotation';
 import type { SuggestionTarget } from './MarkdownContent';
 import { MarkdownDocAnnotation } from './MarkdownDocAnnotation';
-import {
-  fetchNewReviewThreadState,
-  setReviewThreadResolved,
-} from './reviewThreadsClient';
+import { fetchNewReviewThreadState } from './reviewThreadsClient';
 import { ThemedCodeView } from './ThemedCodeView';
 import { ExpandedThreadsContext, ThreadAnnotation } from './ThreadAnnotation';
 import { useChromeThemeProps } from './useChromeThemeProps';
 import type { SuggestionCommitInput } from './usePullEditSession';
+import type { ResolvableThread } from './usePullReviewThreads';
 import { buildAnnotationThemeStyle } from '@/lib/annotationThemeStyle';
 import { cn } from '@/lib/cn';
 import { isRangeInsideSingleHunk } from '@/lib/commentableRange';
@@ -188,6 +186,10 @@ interface DiffsHubViewerProps {
   onOpenDocFile(path: string): boolean;
   onCommentDeleted(comment: DiffsHubDeletedCommentEvent): void;
   onCommentSaved(comment: DiffsHubSavedCommentEvent): void;
+  // Resolves or reopens a review thread on GitHub and updates its card and
+  // sidebar row (usePullReviewThreads' resolveThread). Rejects, after
+  // surfacing the error, when GitHub refuses.
+  onResolveThread(thread: ResolvableThread, resolved: boolean): Promise<void>;
   // Batched-review integration: the number of comments currently pending (it
   // drives the draft card's primary action) and callbacks that keep the
   // parent's batch in sync as pending annotations are created/edited/removed.
@@ -250,6 +252,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   onOpenDocFile,
   onCommentDeleted,
   onCommentSaved,
+  onResolveThread,
   pendingReviewCount,
   onPendingReviewCommentUpserted,
   onPendingReviewCommentRemoved,
@@ -800,38 +803,20 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
     }
   );
 
-  // Resolves (or reopens) a thread on GitHub, then writes the returned state
-  // onto its annotation and the sidebar row. Rejects after toasting so the
-  // card can re-enable its button.
+  // The card's resolve toggle: resolveThread does the work for the card the
+  // annotation names.
   const handleThreadResolve = useStableCallback(
     async (itemId: string, key: string, resolved: boolean) => {
-      const nodeId = findThreadAnnotation(itemId, key)?.annotation.metadata
-        .thread.state?.nodeId;
-      if (nodeId == null) {
+      const thread = findThreadAnnotation(itemId, key)?.annotation.metadata
+        .thread;
+      const nodeId = thread?.state?.nodeId;
+      if (thread == null || nodeId == null) {
         return;
       }
-      const state = await setReviewThreadResolved(nodeId, resolved).catch(
-        (error: unknown) =>
-          toastRequestError(
-            error,
-            resolved
-              ? 'Resolving the conversation failed.'
-              : 'Reopening the conversation failed.'
-          )
+      await onResolveThread(
+        { itemId, key, nodeId, rootId: thread.rootId },
+        resolved
       );
-      const updated = updateThread(itemId, key, (thread) => ({
-        ...thread,
-        state,
-      }));
-      if (updated?.thread != null) {
-        onCommentSaved(
-          createThreadSavedCommentEvent(
-            updated.item.fileDiff,
-            itemId,
-            updated.thread
-          )
-        );
-      }
     }
   );
 

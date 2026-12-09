@@ -1,9 +1,18 @@
-import type { CodeViewDiffItem, DiffLineAnnotation } from '@pierre/diffs';
+import type {
+  CodeViewDiffItem,
+  DiffLineAnnotation,
+  FileDiffMetadata,
+} from '@pierre/diffs';
 import type { CodeViewHandle } from '@pierre/diffs/react';
 
 import { isDiffItem } from './isDiffItem';
 import { isThreadAnnotation } from './isThreadAnnotation';
-import type { CommentMetadata, PullReviewThread } from './types';
+import { isSameReviewThreadState } from './reviewThreadState';
+import type {
+  CommentMetadata,
+  PullReviewThread,
+  PullReviewThreadState,
+} from './types';
 import { updateViewerDiffItem } from './updateViewerDiffItem';
 
 type Viewer = CodeViewHandle<CommentMetadata, undefined>;
@@ -91,4 +100,30 @@ export function updateViewerThread(
       : { ...annotation, metadata: { ...annotation.metadata, thread } }
   );
   return { item, thread };
+}
+
+// Writes a review thread's resolution state onto its card in the diff.
+// Returns the updated thread and its file so the caller can refresh the
+// sidebar row, or null when the thread has no card in `itemId` or the card
+// already shows `state`.
+export function setThreadAnnotationState(
+  viewer: Viewer,
+  itemId: string,
+  key: string,
+  state: PullReviewThreadState
+): { fileDiff: FileDiffMetadata; thread: PullReviewThread } | null {
+  const current = findViewerThreadAnnotation(viewer, itemId, key);
+  if (
+    current == null ||
+    isSameReviewThreadState(current.annotation.metadata.thread.state, state)
+  ) {
+    return null;
+  }
+  const updated = updateViewerThread(viewer, itemId, key, (thread) => ({
+    ...thread,
+    state,
+  }));
+  return updated?.thread == null
+    ? null
+    : { fileDiff: updated.item.fileDiff, thread: updated.thread };
 }

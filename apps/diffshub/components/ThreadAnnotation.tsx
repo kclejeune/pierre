@@ -31,8 +31,11 @@ import {
   type SuggestionTarget,
   SuggestionTargetContext,
 } from './MarkdownContent';
+import {
+  canToggleThreadResolved,
+  ResolveThreadButton,
+} from './ResolveThreadButton';
 import { useGitHubUser } from './useGitHubUser';
-import { Button } from '@/components/Button';
 import { annotationBorderColor, annotationCardBase } from '@/lib/annotation';
 import { cn } from '@/lib/cn';
 import { readCommentDraft, writeCommentDraft } from '@/lib/commentDrafts';
@@ -110,37 +113,20 @@ export const ThreadAnnotation = memo(function ThreadAnnotation({
     }
     setExpandedState(next);
   };
-  const [isResolving, setIsResolving] = useState(false);
   const state = thread.state;
   const isResolved = state?.isResolved === true;
   const showBody = !isResolved || expanded;
 
   // The resolve/unresolve toggle shows when GitHub says the viewer may use it.
   const canToggleResolved =
-    canWrite &&
-    onResolve != null &&
-    state != null &&
-    (isResolved ? state.viewerCanUnresolve : state.viewerCanResolve);
+    canWrite && onResolve != null && canToggleThreadResolved(state);
   const resolveBlocked = useAppPermissionBlock('resolveThread');
-  const [resolveLabel, resolvingLabel] = isResolved
-    ? ['Unresolve conversation', 'Unresolving…']
-    : ['Resolve conversation', 'Resolving…'];
-
-  const toggleResolved = (resolved: boolean) => {
-    setIsResolving(true);
-    onResolve?.(itemId, key, resolved)
-      .then(
-        () => {
-          // GitHub collapses a conversation as it is resolved.
-          if (resolved) {
-            setExpanded(false);
-          }
-        },
-        // Already surfaced by onResolve; the button re-enables below.
-        () => undefined
-      )
-      .finally(() => setIsResolving(false));
-  };
+  // Expansion only matters while the thread is resolved. Dropping it while
+  // the thread is open collapses the card as it is resolved, as GitHub
+  // does, whether this card or its Comments row resolved it.
+  if (!isResolved && expanded) {
+    setExpanded(false);
+  }
 
   return (
     <SuggestionTargetContext value={suggestionTarget}>
@@ -209,17 +195,14 @@ export const ThreadAnnotation = memo(function ThreadAnnotation({
               </div>
               {canToggleResolved && (
                 <div>
-                  <Button
-                    type="button"
-                    variant="annotationOutline"
-                    size="sm"
-                    className="h-7 px-2.5 text-[12px] font-medium"
+                  <ResolveThreadButton
                     blockedReason={resolveBlocked}
-                    disabled={isResolving}
-                    onClick={() => toggleResolved(!isResolved)}
-                  >
-                    {isResolving ? resolvingLabel : resolveLabel}
-                  </Button>
+                    className="h-7 px-2.5 text-[12px] font-medium"
+                    isResolved={isResolved}
+                    size="sm"
+                    variant="annotationOutline"
+                    onResolve={(resolved) => onResolve(itemId, key, resolved)}
+                  />
                 </div>
               )}
             </div>

@@ -23,6 +23,7 @@ import {
   useState,
 } from 'react';
 
+import { useAppPermissionBlock } from './AppPermissionsContext';
 import { Button } from './Button';
 import { ButtonGroup, ButtonGroupItem } from './ButtonGroup';
 import { CommentHeaderActions, CommentTimestamp } from './CommentActions';
@@ -35,6 +36,10 @@ import {
 } from './CommentModeration';
 import { ReactionChipList, useCommentReactions } from './CommentReactions';
 import { MarkdownContent, RawMarkdownFallback } from './MarkdownContent';
+import {
+  canToggleThreadResolved,
+  ResolveThreadButton,
+} from './ResolveThreadButton';
 import { SidebarPanelHeader } from './SidebarPanelHeader';
 import { useGitHubUser } from './useGitHubUser';
 import { annotationBorderColor } from '@/lib/annotation';
@@ -341,6 +346,13 @@ interface DiffsHubCommentsListProps {
   // section above the per-file threads.
   discussion?: readonly PullDiscussionComment[];
   discussionActions?: DiscussionActions;
+  // Resolves (or reopens) a review thread, rejecting after surfacing the
+  // error when GitHub refuses. Omitted when nothing can be written; rows
+  // also need the thread's state and GitHub's permission to show a toggle.
+  onResolveThread?(
+    comment: DiffsHubSavedCommentEntry,
+    resolved: boolean
+  ): Promise<void>;
   onSelectComment?(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem?(itemId: string): void;
   // The count the panel's title shows (the sidebar tab badge's number).
@@ -528,7 +540,9 @@ function handleRowClick(event: MouseEvent<HTMLElement>, run: () => void): void {
 // (markdown links, moderation buttons, an edit composer). A real <button>
 // cannot legally contain those, so the row is a div with button semantics:
 // clicks on interactive descendants are theirs, everything else — and
-// Enter/Space on the row itself — activates the row.
+// Enter/Space on the row itself — activates the row. Disabled buttons keep
+// pointer events (Button drops them), so a click on one, such as a resolve
+// toggle while its request runs, still lands on the button and not the row.
 function CommentRow({
   children,
   className,
@@ -550,7 +564,7 @@ function CommentRow({
       // rest of the UI (header, file tree, diff body) which snap instantly.
       className={cn(
         CARD_CLASS,
-        'focus-visible:ring-ring flex w-full cursor-pointer flex-col items-start gap-1.5 p-3 text-left text-sm outline-none select-text hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2',
+        'focus-visible:ring-ring flex w-full cursor-pointer flex-col items-start gap-1.5 p-3 text-left text-sm outline-none select-text hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2 [&_button:disabled]:pointer-events-auto [&_button:disabled]:cursor-default',
         className
       )}
       onClick={(event) => {
@@ -810,6 +824,7 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
   discussionActions,
   filter = 'all',
   onFilterChange,
+  onResolveThread,
   onSelectComment,
   onSelectItem,
   totalCount,
@@ -817,6 +832,7 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const observeRow = useRowVisibilityObserver(scrollerRef);
   const viewerLogin = useGitHubUser()?.login;
+  const resolveBlocked = useAppPermissionBlock('resolveThread');
   // Mine needs to know who the viewer is; without a signed-in user it reads
   // as All.
   const activeFilter =
@@ -1076,6 +1092,20 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
                         </span>
                       </div>
                     )}
+                    {onResolveThread != null &&
+                      canToggleThreadResolved(comment.threadState) && (
+                        <ResolveThreadButton
+                          blockedReason={resolveBlocked}
+                          isResolved={comment.threadState.isResolved}
+                          size="xs"
+                          variant="outline"
+                          // A thread row is the only way to resolve a thread
+                          // with no card in the diff, such as an outdated one.
+                          onResolve={(resolved) =>
+                            onResolveThread(comment, resolved)
+                          }
+                        />
+                      )}
                   </CommentRow>
                 ))}
               </div>

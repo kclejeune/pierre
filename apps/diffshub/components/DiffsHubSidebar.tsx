@@ -85,6 +85,12 @@ interface DiffsHubSidebarProps {
   // filtered.
   onHiddenItemsChange?(hiddenItemIds: ReadonlySet<string>): void;
   onMobileClose(): void;
+  // Resolves or reopens a review thread from its Comments-list row (see
+  // DiffsHubCommentsList); omitted when nothing can be written.
+  onResolveThread?(
+    comment: DiffsHubSavedCommentEntry,
+    resolved: boolean
+  ): Promise<void>;
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem(itemId: string): void;
   // The pull request's overview panel (the header PR chip's popover body),
@@ -115,6 +121,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   mobileOverlayOpen = false,
   onHiddenItemsChange,
   onMobileClose,
+  onResolveThread,
   onSelectComment,
   onSelectItem,
   overviewPanel,
@@ -469,6 +476,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
                 discussionActions={discussionActions}
                 filter={commentFilter}
                 onFilterChange={setCommentFilter}
+                onResolveThread={onResolveThread}
                 onSelectComment={onSelectComment}
                 onSelectItem={onSelectItem}
               />

@@ -767,6 +767,7 @@ function ReviewUIInner({
   const {
     detachedThreads,
     load: reviewThreadsLoad,
+    resolveThread,
     states: threadStates,
   } = usePullReviewThreads({
     loadState,
@@ -893,6 +894,20 @@ function ReviewUIInner({
       );
     },
     [requireDiscussionContext]
+  );
+  // A Comments-list row's resolve toggle; rows only offer it for threads
+  // with a state (see DiffsHubCommentsList).
+  const handleResolveThread = useCallback(
+    async (entry: DiffsHubSavedCommentEntry, resolved: boolean) => {
+      const { itemId, key, threadRootId, threadState } = entry;
+      if (threadRootId != null && threadState != null) {
+        await resolveThread(
+          { itemId, key, nodeId: threadState.nodeId, rootId: threadRootId },
+          resolved
+        );
+      }
+    },
+    [resolveThread]
   );
   const discussionActions = useMemo<DiscussionActions | undefined>(
     () =>
@@ -1359,6 +1374,7 @@ function ReviewUIInner({
               mobileOverlayOpen={fileTreeOverlayOpen}
               onHiddenItemsChange={applyHiddenItemsToLoaded}
               onMobileClose={handleCloseFileTreeOverlay}
+              onResolveThread={hasGitHubToken ? handleResolveThread : undefined}
               onSelectComment={selectComment}
               overviewPanel={overviewPanel}
               renderSearchPanel={renderSearchPanel}
@@ -1393,6 +1409,7 @@ function ReviewUIInner({
               pendingReviewCount={pendingReviewComments.size}
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}
+              onResolveThread={resolveThread}
               onFileHeaderSelect={handleFileHeaderSelect}
               onOpenDocFile={handleOpenDocFile}
               onLineLinkChange={onLineLinkChange}

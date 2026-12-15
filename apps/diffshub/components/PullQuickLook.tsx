@@ -63,7 +63,11 @@ export function PullQuickLook({
 }: PullQuickLookProps) {
   const queuedPath = useQueuedPullPath(pull.viewerPath);
   // J/K (and [ / ]) step while the dialog is open; the list's own keyboard
-  // handler stands aside whenever a dialog is up.
+  // handler stands aside whenever a dialog is up. Space closes it, the way
+  // Space opened it from the list (like Finder's Quick Look), except on a
+  // focused button or link, which keeps its own Space. The dialog opens
+  // with focus on itself (onOpenAutoFocus below), not on its first button,
+  // so Space right after opening closes it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -73,6 +77,17 @@ export function PullQuickLook({
         event.altKey ||
         isEditableEventTarget(event)
       ) {
+        return;
+      }
+      if (
+        event.key === ' ' &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('button, a[href], [role="button"]') != null
+        )
+      ) {
+        event.preventDefault();
+        onClose();
         return;
       }
       const delta =
@@ -88,7 +103,7 @@ export function PullQuickLook({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onStep]);
+  }, [onClose, onStep]);
 
   const StateIcon = PULL_STATE_DISPLAY[pull.state].Icon;
   const stateClass = PULL_STATE_DISPLAY[pull.state].className;
@@ -115,6 +130,12 @@ export function PullQuickLook({
       >
         <ThemedDialogContent
           showCloseButton={false}
+          // Focus the dialog itself rather than its first button (the
+          // stepper's Previous or Next), which Space or Enter would press.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement | null)?.focus();
+          }}
           // Most of the viewport: diffs want width (split view) and height.
           className="flex h-[92dvh] w-[96vw] max-w-[1800px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1800px]"
         >
@@ -136,7 +157,7 @@ export function PullQuickLook({
             </div>
             <DialogDescription className="sr-only">
               Read-only diff of {pull.owner}/{pull.repo} #{pull.number}. J and K
-              move to the next and previous pull request.
+              move to the next and previous pull request; Space closes it.
             </DialogDescription>
             {position != null && (
               <div

@@ -157,7 +157,7 @@ export function PullPreviewPane({
 // usePreviewKeyboard in PullsDashboard), listed in the empty pane.
 const PREVIEW_SHORTCUTS: readonly { keys: string[]; label: string }[] = [
   { keys: ['J', 'K'], label: 'Move between pull requests' },
-  { keys: ['Space'], label: 'Quick look at the diff' },
+  { keys: ['Space'], label: 'Quick look at the diff (Space again closes it)' },
   { keys: ['Enter'], label: 'Open the diff in a new tab' },
   { keys: ['Esc'], label: 'Close the preview' },
 ];

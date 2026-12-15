@@ -48,7 +48,7 @@ import {
   type PullDetailsPanelHostOptions,
   usePullDetailsModel,
 } from './PullDetailsControl';
-import { ReviewPullActions } from './ReviewPullActions';
+import { PullHeaderActions } from './PullHeaderActions';
 import { ReviewSubmitControl } from './ReviewSubmitControl';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
@@ -1321,7 +1321,7 @@ function ReviewUIInner({
                         aria-hidden
                         className={CHROME_SEGMENT_DIVIDER_CLASS}
                       />
-                      <ReviewPullActions
+                      <PullHeaderActions
                         className={cn(
                           CHROME_SEGMENT_ITEM_CLASS,
                           'h-full px-1.5'
@@ -1330,7 +1330,7 @@ function ReviewUIInner({
                         headSha={pullHeadSha}
                         pullRequest={pullRequest}
                         onApproved={refreshThreads}
-                        onMerged={retryLoad}
+                        onHeadChanged={retryLoad}
                       />
                     </>
                   )}

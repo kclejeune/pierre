@@ -126,6 +126,7 @@ import {
 } from '@/lib/muteRules';
 import { isPageShortcutEvent } from '@/lib/platform';
 import { PrefetchGroup } from '@/lib/prefetchStore';
+import { isPullBatchAction } from '@/lib/pullBatchActions';
 import { buildPullRows, groupPulls } from '@/lib/pullGroups';
 import { prefetchPullInfo } from '@/lib/pullInfoClient';
 import {
@@ -1353,17 +1354,18 @@ function PullList({
       refresh();
     }
   });
-  // The rows' "⋯" menus. Approve and merge run as one-pull batches (the
-  // batch bar's same head-pinned actions, toasts, and refetch); mute and
-  // unmute edit the muted list, and muting offers an Undo since the row
-  // leaves the list. Read through refs so the callback stays stable and the
-  // memoized rows don't re-render whenever `muting` or the batch rebuilds.
+  // The rows' "⋯" menus. Approve, merge, and update branch run as one-pull
+  // batches (the batch bar's same head-pinned actions, toasts, and
+  // refetch); mute and unmute edit the muted list, and muting offers an
+  // Undo since the row leaves the list. Read through refs so the callback
+  // stays stable and the memoized rows don't re-render whenever `muting` or
+  // the batch rebuilds.
   const mutingRef = useLatestValueRef(muting);
   const batchRef = useLatestValueRef(batch);
   const onOpenRef = useLatestValueRef(onOpen);
   const onRowAction = useCallback(
     (pull: PullSummary, action: PullRowAction) => {
-      if (action === 'approve' || action === 'merge') {
+      if (isPullBatchAction(action)) {
         batchRef.current.run(action, [pull], 'row');
         return;
       }

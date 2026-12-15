@@ -10,10 +10,21 @@ import { pullRequestRef, type PullSummary } from './githubPullSummaries';
 import type { PullRequestRef } from './pullCommentsClient';
 import { submitPullReview } from './pullCommentsClient';
 import { fetchPullDetailsSupplement, fetchPullInfo } from './pullInfoClient';
-import { mergePullRequest, updateMergeQueue } from './pullMergeClient';
+import {
+  mergePullRequest,
+  type PullBranchUpdateMethod,
+  updateMergeQueue,
+  updatePullBranch,
+} from './pullMergeClient';
 import { planPullMerge, pullMergeBlockedReason } from './pullMergePlan';
 
-export type PullBatchAction = 'approve' | 'merge';
+// 'update-merge' and 'update-rebase' are GitHub's "Update branch" with a
+// merge commit or a rebase.
+export type PullBatchAction =
+  | 'approve'
+  | 'merge'
+  | 'update-merge'
+  | 'update-rebase';
 
 interface PullBatchFailure {
   pull: PullSummary;
@@ -40,7 +51,7 @@ async function readPull(
   const info = await fetchPullInfo(ref, token, undefined, 'no-store');
   if (expectedHeadSha != null && info.headSha !== expectedHeadSha) {
     throw new Error(
-      'New commits were pushed since this diff loaded. Reload to review them first.'
+      'New commits were pushed since this pull request loaded. Reload to review them first.'
     );
   }
   return info;
@@ -98,6 +109,20 @@ async function mergePull(
   }
 }
 
+// "Update branch", pinned to the head read just before (or the one on
+// screen), so a push in between fails it rather than rebasing unseen
+// commits.
+function updateBranch(method: PullBranchUpdateMethod) {
+  return async (
+    ref: PullRequestRef,
+    token: string,
+    expectedHeadSha: string | undefined
+  ): Promise<void> => {
+    const { headSha } = await readPull(ref, token, expectedHeadSha);
+    await updatePullBranch(ref, token, method, headSha);
+  };
+}
+
 const ACTIONS: Record<
   PullBatchAction,
   (
@@ -105,7 +130,12 @@ const ACTIONS: Record<
     token: string,
     expectedHeadSha: string | undefined
   ) => Promise<void>
-> = { approve: approvePull, merge: mergePull };
+> = {
+  approve: approvePull,
+  merge: mergePull,
+  'update-merge': updateBranch('merge'),
+  'update-rebase': updateBranch('rebase'),
+};
 
 // Runs `action` on every pull, BATCH_CONCURRENCY at a time, collecting
 // per-pull failures rather than stopping at the first. `onSettled` fires as
@@ -142,4 +172,9 @@ export async function runPullBatch(
     Array.from({ length: Math.min(BATCH_CONCURRENCY, pulls.length) }, worker)
   );
   return { failures, succeeded };
+}
+
+// Whether `action` (a row menu's, say) is one this module runs.
+export function isPullBatchAction(action: string): action is PullBatchAction {
+  return Object.hasOwn(ACTIONS, action);
 }

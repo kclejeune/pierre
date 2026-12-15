@@ -65,6 +65,8 @@ function mockRoutes(options: {
         return Promise.resolve(Response.json({ merged: true }));
       case '/api/pull-merge-queue':
         return Promise.resolve(Response.json({ mergeQueue: null }));
+      case '/api/pull-update-branch':
+        return Promise.resolve(Response.json({ updated: true }));
     }
     return Promise.resolve(Response.json({}, { status: 404 }));
   }) as typeof fetch);
@@ -181,6 +183,53 @@ describe('runPullBatch', () => {
       expect(
         routes.calls.some((call) => call.path === '/api/pull-merge-queue')
       ).toBe(false);
+    } finally {
+      routes.restore();
+    }
+  });
+
+  test('updates each branch by the chosen method, pinned to its head', async () => {
+    const routes = mockRoutes({});
+    try {
+      const merged = await runPullBatch(
+        [pull('a')],
+        'update-merge',
+        'ghu_token'
+      );
+      const rebased = await runPullBatch(
+        [pull('b')],
+        'update-rebase',
+        'ghu_token'
+      );
+      expect(merged).toEqual({ failures: [], succeeded: 1 });
+      expect(rebased).toEqual({ failures: [], succeeded: 1 });
+      const updates = routes.calls
+        .filter((call) => call.path === '/api/pull-update-branch')
+        .map((call) => call.body);
+      expect(updates).toEqual([
+        expect.objectContaining({
+          expectedHeadSha: 'sha-a',
+          method: 'merge',
+          repo: 'a',
+        }),
+        expect.objectContaining({
+          expectedHeadSha: 'sha-b',
+          method: 'rebase',
+          repo: 'b',
+        }),
+      ]);
+      // A head that moved past the one on screen isn't updated.
+      const stale = await runPullBatch(
+        [pull('a')],
+        'update-rebase',
+        'ghu_token',
+        undefined,
+        'sha-old'
+      );
+      expect(stale.failures[0]?.message).toContain('New commits');
+      expect(
+        routes.calls.filter((call) => call.path === '/api/pull-update-branch')
+      ).toHaveLength(2);
     } finally {
       routes.restore();
     }

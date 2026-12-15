@@ -3,12 +3,12 @@ import { NextRequest } from 'next/server';
 
 import { POST } from '../app/api/pull-merge-queue/route';
 import { useCleanPreferenceRouteEnvironment } from './helpers/preferenceRouteKit';
-import { type RecordedRequest, recordFetch } from './helpers/recordFetch';
-
-interface GraphQLBody {
-  query: string;
-  variables: Record<string, unknown>;
-}
+import {
+  type GraphQLBody,
+  isGraphQLMutation as isMutation,
+  type RecordedRequest,
+  recordFetch,
+} from './helpers/recordFetch';
 
 const NOT_QUEUED = {
   id: 'PR_7',
@@ -16,10 +16,6 @@ const NOT_QUEUED = {
   mergeQueueEntry: null,
   autoMergeRequest: null,
 };
-
-function isMutation(request: RecordedRequest): boolean {
-  return (request.body as GraphQLBody).query.trimStart().startsWith('mutation');
-}
 
 // Answers the pull's queue reads with `before`, then with `after` once a
 // mutation has run, and each mutation with an empty payload.

@@ -683,13 +683,41 @@ export function pollPullMergeable(
   );
 }
 
-// After a commit lands on the head branch, GitHub updates the pull's head sha
-// and regenerates its diff/mergeability in the background. Reloading before
-// that finishes serves the pre-commit diff, so both commit routes wait until
-// the pull reports the new head and a computed `mergeable`, bounded so a
-// slow GitHub never wedges the response. Best-effort: timeouts and errors
-// fall through and the client reloads regardless.
-export async function waitForPullHead(
+// After a write to the head branch, GitHub updates the pull's head sha and
+// regenerates its diff/mergeability in the background. Reloading before that
+// finishes serves the old diff, so write routes wait until `isNewHead`
+// accepts the pull's head and its `mergeable` is computed, bounded so a slow
+// GitHub never wedges the response. Best-effort: timeouts and errors fall
+// through and the client reloads regardless.
+async function waitForPullHeadMatching(
+  repo: GitRepoRef,
+  pull: string,
+  isNewHead: (headSha: string) => boolean,
+  token: string | undefined,
+  options: { delayFirst?: boolean; intervalMs?: number; maxAttempts?: number },
+  fetcher: PlainFetch
+): Promise<void> {
+  await pollPullData(
+    repo,
+    pull,
+    token,
+    (payload) => {
+      const head = readStringPath(payload, ['head', 'sha']);
+      return (
+        head != null && isNewHead(head) && readPullMergeable(payload) != null
+      );
+    },
+    {
+      delayFirst: options.delayFirst,
+      intervalMs: options.intervalMs ?? 750,
+      maxAttempts: options.maxAttempts ?? 12,
+    },
+    fetcher
+  ).catch(() => undefined);
+}
+
+// For the commit routes, which know the commit they just made the head.
+export function waitForPullHead(
   repo: GitRepoRef,
   pull: string,
   expectedHeadSha: string,
@@ -697,19 +725,34 @@ export async function waitForPullHead(
   options: { intervalMs?: number; maxAttempts?: number } = {},
   fetcher: PlainFetch = githubFetch
 ): Promise<void> {
-  await pollPullData(
+  return waitForPullHeadMatching(
     repo,
     pull,
+    (head) => head === expectedHeadSha,
     token,
-    (payload) =>
-      readStringPath(payload, ['head', 'sha']) === expectedHeadSha &&
-      readPullMergeable(payload) != null,
-    {
-      intervalMs: options.intervalMs ?? 750,
-      maxAttempts: options.maxAttempts ?? 12,
-    },
+    options,
     fetcher
-  ).catch(() => undefined);
+  );
+}
+
+// For writes whose resulting head isn't known up front (GitHub's "Update
+// branch" merges or rebases on its side): waits for any head other than
+// `previousHeadSha`. The first read waits an interval too, since one taken
+// right after the request returns still shows the old head.
+export function waitForPullHeadChange(
+  repo: GitRepoRef,
+  pull: string,
+  previousHeadSha: string,
+  token: string | undefined
+): Promise<void> {
+  return waitForPullHeadMatching(
+    repo,
+    pull,
+    (head) => head !== previousHeadSha,
+    token,
+    { delayFirst: true },
+    githubFetch
+  );
 }
 
 // Extracts the ref/sha/repo pairs from a pulls/{n} payload, throwing the 502

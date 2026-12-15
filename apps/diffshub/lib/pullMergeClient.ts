@@ -30,6 +30,27 @@ export async function mergePullRequest(
   return result;
 }
 
+// How "Update branch" brings in the base branch: a merge commit on the head
+// branch, or rebasing the head's commits onto the base (a force-push).
+export type PullBranchUpdateMethod = 'merge' | 'rebase';
+
+// Client wrapper for /api/pull-update-branch: GitHub's "Update branch"
+// button. `expectedHeadSha` pins the update to the head the viewer looked
+// at; the request fails if the branch moved since. Resolves once GitHub
+// reports the new head (or the route stops waiting for it).
+export async function updatePullBranch(
+  pull: PullRequestRef,
+  token: string,
+  method: PullBranchUpdateMethod,
+  expectedHeadSha: string
+): Promise<void> {
+  await postPullJSON('/api/pull-update-branch', pull, token, {
+    expectedHeadSha,
+    method,
+  });
+  notifyPullChanged(pull);
+}
+
 export type MergeQueueAction = 'cancel-auto-merge' | 'dequeue' | 'enqueue';
 
 // Client wrapper for /api/pull-merge-queue: 'enqueue' is GitHub's "Merge when

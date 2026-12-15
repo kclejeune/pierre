@@ -36,3 +36,16 @@ export async function settle(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 }
+
+// A GraphQL request's parsed body, for route tests that stub GitHub's API.
+export interface GraphQLBody {
+  query: string;
+  variables: Record<string, unknown>;
+}
+
+// Whether `request` is a GraphQL mutation (rather than a query or a REST
+// call, whose body isn't a GraphQL document).
+export function isGraphQLMutation(request: RecordedRequest): boolean {
+  const query = (request.body as Partial<GraphQLBody> | null)?.query;
+  return typeof query === 'string' && query.trimStart().startsWith('mutation');
+}

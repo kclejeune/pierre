@@ -27,6 +27,8 @@ const ACTION_COPY: Record<PullBatchAction, { done: string; running: string }> =
   {
     approve: { done: 'Approved', running: 'Approving' },
     merge: { done: 'Merged or queued', running: 'Merging' },
+    'update-merge': { done: 'Updated the branch of', running: 'Updating' },
+    'update-rebase': { done: 'Rebased the branch of', running: 'Rebasing' },
   };
 
 // Where a batch came from: the checked rows (the batch bar), or one row's
@@ -116,7 +118,7 @@ export function usePullBatch(onFinished: (outcome: PullBatchOutcome) => void): {
     }
     const token = readStoredGitHubToken();
     if (token === '') {
-      toast.error('Sign in to GitHub to approve or merge pull requests.');
+      toast.error('Sign in to GitHub to act on pull requests.');
       return;
     }
     busy.current = true;

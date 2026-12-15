@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  IconArrowUpRight,
-  IconEye,
-  IconEyeSlash,
-  IconShare,
-  IconX,
-} from '@pierre/icons';
+import { IconArrowUpRight, IconEye, IconShare, IconX } from '@pierre/icons';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppPermissionsProvider } from './AppPermissionsContext';
@@ -26,8 +20,10 @@ import {
   PullDetailsPanel,
   usePullDetailsModel,
 } from './PullDetailsControl';
+import { PullHeaderActions } from './PullHeaderActions';
 import { MergeStatusCard } from './PullOverview';
 import { useQueuedPullPath } from './PullQueueLinkContext';
+import type { PullRowAction } from './PullRowActions';
 import {
   fetchReviewThreadStates,
   prefetchReviewThreadStates,
@@ -41,12 +37,6 @@ import {
   pullRequestRef,
   type PullSummary,
 } from '@/lib/githubPullSummaries';
-import {
-  authorSearchName,
-  isAuthorMuted,
-  MAX_MUTED_AUTHORS,
-  mutedAuthorLabel,
-} from '@/lib/mutedAuthors';
 import type { PrefetchGroup } from '@/lib/prefetchStore';
 import type { PullRequestRef } from '@/lib/pullCommentsClient';
 import {
@@ -93,22 +83,22 @@ export function prefetchPullPreview(pull: PullSummary, group?: PrefetchGroup) {
 // The /pulls preview pane for wide screens: the selected pull's overview
 // (the same panel the diff view's details popover shows, actions included)
 // with a header to open its diff (in a new tab, so the list stays put as a
-// queue to work through) or GitHub page, or mute its author. With nothing
-// selected it explains how to pick a pull.
+// queue to work through) or GitHub page, or run the quick actions the list
+// rows and review page offer (approve, merge when ready, update branch,
+// copying its links, muting its author). With nothing selected it explains
+// how to pick a pull.
 export function PullPreviewPane({
-  muted,
+  actionRef,
   onClose,
-  onMute,
   onOpenDiff,
   onPullChanged,
   onQuickLook,
   pull,
   tokenVersion,
 }: {
-  // The dashboard's muted authors and its mute action, for the header's
-  // mute button.
-  muted: readonly string[];
-  onMute(authors: readonly string[]): void;
+  // Set to the header menu's action handler while it's mounted (see
+  // PullHeaderActions), for the command palette's actions on this pull.
+  actionRef: RefObject<((action: PullRowAction) => void) | null>;
   // Records the opened diff (recents, the diff view's queue).
   onOpenDiff(pull: PullSummary): void;
   onClose(): void;
@@ -151,11 +141,10 @@ export function PullPreviewPane({
     // expanded checks, loaded supplement).
     <AppPermissionsProvider key={pullKey(pull)} owner={pull.owner}>
       <LoadedPreview
-        muted={muted}
+        actionRef={actionRef}
         pull={pull}
         tokenVersion={tokenVersion}
         onClose={onClose}
-        onMute={onMute}
         onOpenDiff={onOpenDiff}
         onPullChanged={onPullChanged}
         onQuickLook={onQuickLook}
@@ -182,17 +171,15 @@ function Kbd({ children }: { children: string }) {
 }
 
 function LoadedPreview({
-  muted,
+  actionRef,
   onClose,
-  onMute,
   onOpenDiff,
   onPullChanged,
   onQuickLook,
   pull,
   tokenVersion,
 }: {
-  muted: readonly string[];
-  onMute(authors: readonly string[]): void;
+  actionRef: RefObject<((action: PullRowAction) => void) | null>;
   onOpenDiff(pull: PullSummary): void;
   onClose(): void;
   onPullChanged(): void;
@@ -213,13 +200,15 @@ function LoadedPreview({
   // Bumped by Retry; usePullInfo refetches (bypassing its cache) when it
   // changes.
   const [attempt, setAttempt] = useState(0);
-  const { loadFailed, mergePullDetails, pullInfo } = usePullInfo({
-    getGitHubToken,
-    githubTokenVersion: tokenVersion,
-    pullRequest,
-    tokenHydrated: true,
-    viewerKey: attempt,
-  });
+  const { loadFailed, mergePullDetails, pullInfo, viewerHeadSha } = usePullInfo(
+    {
+      getGitHubToken,
+      githubTokenVersion: tokenVersion,
+      pullRequest,
+      tokenHydrated: true,
+      viewerKey: attempt,
+    }
+  );
   const conversations = useConversationCounts(pullRequest, tokenVersion);
   const model = usePullDetailsModel({
     canWrite: storedGitHubToken() != null,
@@ -257,7 +246,23 @@ function LoadedPreview({
             {pull.owner}/{pull.repo}
           </span>
         )}
-        <MuteAuthorButton muted={muted} pull={pull} onMute={onMute} />
+        {/* Pinned to the head this attempt loaded (the overview on screen):
+            a merge or branch update re-reads the pull, and the list
+            refetches its rows either way. */}
+        {pullInfo?.details != null && (
+          <PullHeaderActions
+            actionRef={actionRef}
+            className="hover:bg-accent size-7 rounded-md"
+            details={pullInfo.details}
+            headSha={viewerHeadSha}
+            pullRequest={pullRequest}
+            onApproved={onPullChanged}
+            onHeadChanged={() => {
+              setAttempt((value) => value + 1);
+              onPullChanged();
+            }}
+          />
+        )}
         <Button
           type="button"
           className="h-7 px-2.5"
@@ -369,51 +374,6 @@ function LoadedPreview({
         </div>
       </div>
     </aside>
-  );
-}
-
-// Mutes the pull's author on the dashboard (lib/mutedAuthors), dropping
-// their pulls from the list. Hidden once they're muted; the Author filter
-// (or the row's actions menu) unmutes.
-function MuteAuthorButton({
-  muted,
-  onMute,
-  pull,
-}: {
-  muted: readonly string[];
-  onMute(authors: readonly string[]): void;
-  pull: PullSummary;
-}) {
-  const author = authorSearchName(pull);
-  if (author == null || isAuthorMuted(muted, author)) {
-    return null;
-  }
-  const label = `Mute ${mutedAuthorLabel(author)}`;
-  // The muted list is capped (each author adds a search exclusion); past the
-  // cap a mute would be dropped, so the button says so instead of no-oping.
-  const full = muted.length >= MAX_MUTED_AUTHORS;
-  // The title sits on a wrapper: a disabled button takes no pointer events,
-  // so its own tooltip wouldn't show.
-  return (
-    <span
-      className="flex"
-      title={
-        full
-          ? `You've muted ${MAX_MUTED_AUTHORS} authors, the most the list can hide. Unmute one from the Author filter first.`
-          : `${label}: hide their pull requests from this list`
-      }
-    >
-      <Button
-        className="size-7 rounded-md"
-        size="icon-sm"
-        variant="ghost"
-        disabled={full}
-        aria-label={label}
-        onClick={() => onMute([author])}
-      >
-        <IconEyeSlash className="size-3.5" />
-      </Button>
-    </span>
   );
 }
 

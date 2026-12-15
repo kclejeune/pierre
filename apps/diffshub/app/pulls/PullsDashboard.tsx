@@ -572,6 +572,11 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
     setPreview(null);
   };
   const applyText = (text: string) => updatePage({ ...page, text });
+  // The preview header's action handler (PullHeaderActions), set while its
+  // menu is mounted.
+  const previewActionRef = useRef<((action: PullRowAction) => void) | null>(
+    null
+  );
   usePullsPaletteContext(pinned, page.scope, selectScope, page.text, applyText);
 
   // Wait for the single post-mount pin read: the pinned scope searches the
@@ -728,11 +733,10 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
   const previewPane = previewLayout && (
     <PullQueueIdContext value={queueId}>
       <PullPreviewPane
-        muted={mutedAuthors.muted}
+        actionRef={previewActionRef}
         pull={preview}
         tokenVersion={tokenVersion}
         onClose={() => setPreview(null)}
-        onMute={mutedAuthors.mute}
         onOpenDiff={openDiff}
         onPullChanged={() => setListVersion((value) => value + 1)}
         onQuickLook={openQuickLook}

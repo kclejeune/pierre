@@ -3,6 +3,8 @@
 // are root-relative globs — `**` crosses directory separators, `*` and `?`
 // stay within one segment — and a pattern with no glob characters matches as
 // a directory prefix, so plain `vendor` collapses everything under vendor/.
+// As in .gitignore, `**/` also matches zero directories: `**/go.sum` covers
+// a root go.sum as well as nested ones, and `a/**/b` covers `a/b`.
 // The list is a personal viewer preference (not per-repo), so it persists
 // as one synced preference (lib/preferenceSync), so it follows signed-in
 // viewers across browsers.
@@ -45,7 +47,13 @@ function compileCollapsePattern(pattern: string): RegExp | null {
     if (char === '*') {
       if (normalized[index + 1] === '*') {
         index++;
-        source += '.*';
+        if (normalized[index + 1] === '/') {
+          // `**/`: any number of whole directories, including none.
+          index++;
+          source += '(?:.*/)?';
+        } else {
+          source += '.*';
+        }
       } else {
         source += '[^/]*';
       }

@@ -27,6 +27,17 @@ describe('matchesCollapsePattern', () => {
     expect(matches('vendor/**', 'cmd/vendor.go')).toBe(false);
   });
 
+  test('**/ also matches zero directories', () => {
+    expect(matches('**/go.sum', 'go.sum')).toBe(true);
+    expect(matches('**/go.sum', 'services/api/go.sum')).toBe(true);
+    expect(matches('**/go.sum', 'notgo.sum')).toBe(false);
+    expect(matches('**/go.sum', 'go.sum.bak')).toBe(false);
+    expect(matches('src/**/index.ts', 'src/index.ts')).toBe(true);
+    expect(matches('src/**/index.ts', 'src/a/b/index.ts')).toBe(true);
+    expect(matches('src/**/index.ts', 'srcindex.ts')).toBe(false);
+    expect(matches('**/*.pb.go', 'api.pb.go')).toBe(true);
+  });
+
   test('* stays within one path segment', () => {
     expect(matches('*.pb.go', 'api.pb.go')).toBe(true);
     expect(matches('*.pb.go', 'proto/api.pb.go')).toBe(false);

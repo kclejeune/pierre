@@ -54,6 +54,10 @@ import {
 } from '@/components/DropdownMenu';
 import { cn } from '@/lib/cn';
 import { MOBILE_MEDIA_QUERY } from '@/lib/constants';
+import type {
+  DiffStatsExclusions,
+  FilteredDiffStats,
+} from '@/lib/diffStatsExclusion';
 import { filterDiffsHubFileTreeSource } from '@/lib/filterDiffsHubFileTreeSource';
 import { getDiffsHubFileTreeAvailableStatuses } from '@/lib/getDiffsHubFileTreeAvailableStatuses';
 import { getHiddenTreeItemIds } from '@/lib/getHiddenTreeItemIds';
@@ -76,7 +80,13 @@ interface DiffsHubSidebarProps {
   className?: string;
   commentSections: readonly DiffsHubSavedCommentItem[];
   description?: PullDescription | null;
+  // The whole diff's counts (the Files tab header shows its file count).
   diffStats: DiffsHubDiffStatsData | null;
+  // The Diff Stats panel's exclusions and their result (null when they
+  // leave nothing out, so the panel shows `diffStats`).
+  diffStatsExclusions: DiffStatsExclusions;
+  filteredDiffStats: FilteredDiffStats | null;
+  onDiffStatsExclusionsChange(next: DiffStatsExclusions): void;
   discussion?: readonly PullDiscussionComment[];
   discussionActions?: DiscussionActions;
   mobileOverlayOpen?: boolean;
@@ -116,6 +126,9 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   commentSections,
   description,
   diffStats,
+  diffStatsExclusions,
+  filteredDiffStats,
+  onDiffStatsExclusionsChange,
   discussion = [],
   discussionActions,
   mobileOverlayOpen = false,
@@ -506,9 +519,12 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
           )}
         </div>
         <DiffsHubDiffStats
+          exclusions={diffStatsExclusions}
+          excludedFiles={filteredDiffStats?.excludedFiles ?? 0}
           expanded={diffStatsExpanded}
+          onExclusionsChange={onDiffStatsExclusionsChange}
           onToggle={toggleDiffStats}
-          stats={diffStats}
+          stats={filteredDiffStats?.stats ?? diffStats}
           streaming={streaming}
         />
         <StressTestControls stressTest={stressTest} />

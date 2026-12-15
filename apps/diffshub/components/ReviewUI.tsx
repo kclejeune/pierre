@@ -82,6 +82,7 @@ import {
   mergeCommentSections,
 } from '@/lib/detachedCommentSections';
 import { describeDiffRefs, formatDiffSourceShorthand } from '@/lib/diffRefs';
+import type { DiffStatsExclusions } from '@/lib/diffStatsExclusion';
 import {
   DEFAULT_DISPLAY_SETTINGS,
   loadDisplaySettings,
@@ -233,6 +234,22 @@ function ReviewUIInner({
     setStepThroughDrafts(value);
     updateDisplaySettings({ stepThroughDrafts: value });
   }, []);
+  // Which files the sidebar's Diff Stats leave out of their counts.
+  const [diffStatsExclusions, setDiffStatsExclusions] =
+    useState<DiffStatsExclusions>({
+      autoCollapsed: DEFAULT_DISPLAY_SETTINGS.diffStatsExcludeAutoCollapsed,
+      reviewed: DEFAULT_DISPLAY_SETTINGS.diffStatsExcludeReviewed,
+    });
+  const handleSetDiffStatsExclusions = useCallback(
+    (next: DiffStatsExclusions) => {
+      setDiffStatsExclusions(next);
+      updateDisplaySettings({
+        diffStatsExcludeAutoCollapsed: next.autoCollapsed,
+        diffStatsExcludeReviewed: next.reviewed,
+      });
+    },
+    []
+  );
   const {
     clearToken: clearGitHubToken,
     hasToken: hasGitHubToken,
@@ -382,6 +399,7 @@ function ReviewUIInner({
     commentSections,
     diffStats,
     errorMessage,
+    filteredDiffStats,
     getLoadedItemIds,
     initialItems,
     isFileReviewed,
@@ -398,6 +416,7 @@ function ReviewUIInner({
   } = usePatchLoader({
     collapseMode,
     collapsePatterns,
+    diffStatsExclusions,
     domain,
     getGitHubToken,
     githubTokenVersion,
@@ -600,6 +619,15 @@ function ReviewUIInner({
     setOverflow(stored.overflow);
     setShowBackgrounds(stored.showBackgrounds);
     setStepThroughDrafts(stored.stepThroughDrafts);
+    setDiffStatsExclusions((current) =>
+      current.autoCollapsed === stored.diffStatsExcludeAutoCollapsed &&
+      current.reviewed === stored.diffStatsExcludeReviewed
+        ? current
+        : {
+            autoCollapsed: stored.diffStatsExcludeAutoCollapsed,
+            reviewed: stored.diffStatsExcludeReviewed,
+          }
+    );
   }, [applyCollapseModeToLoaded, applyMarkdownViewToLoaded]);
   useEffect(() => {
     restoreDisplaySettings();
@@ -1362,9 +1390,12 @@ function ReviewUIInner({
               commentSections={listedCommentSections}
               description={pullDescription}
               diffStats={diffStats}
+              diffStatsExclusions={diffStatsExclusions}
               discussion={discussion}
               discussionActions={discussionActions}
+              filteredDiffStats={filteredDiffStats}
               mobileOverlayOpen={fileTreeOverlayOpen}
+              onDiffStatsExclusionsChange={handleSetDiffStatsExclusions}
               onHiddenItemsChange={applyHiddenItemsToLoaded}
               onMobileClose={handleCloseFileTreeOverlay}
               onResolveThread={hasGitHubToken ? handleResolveThread : undefined}

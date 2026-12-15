@@ -11,6 +11,10 @@ import { readSyncedItem, writeSyncedItem } from './preferenceSync';
 export interface DiffsHubDisplaySettings {
   collapseMode?: 'expanded' | 'collapsed';
   diffIndicators?: DiffIndicators;
+  // Whether the sidebar's Diff Stats leave out files matching the
+  // auto-collapse patterns, and files marked reviewed.
+  diffStatsExcludeAutoCollapsed?: boolean;
+  diffStatsExcludeReviewed?: boolean;
   diffStyle?: 'split' | 'unified';
   lineNumbers?: boolean;
   markdownView?: 'rendered' | 'raw';
@@ -27,6 +31,8 @@ export interface DiffsHubDisplaySettings {
 export const DEFAULT_DISPLAY_SETTINGS = {
   collapseMode: 'expanded',
   diffIndicators: 'bars',
+  diffStatsExcludeAutoCollapsed: false,
+  diffStatsExcludeReviewed: false,
   lineNumbers: true,
   markdownView: 'raw',
   overflow: 'scroll',
@@ -62,6 +68,13 @@ export function loadDisplaySettings(): DiffsHubDisplaySettings {
     record.diffIndicators === 'none'
   ) {
     settings.diffIndicators = record.diffIndicators;
+  }
+  if (typeof record.diffStatsExcludeAutoCollapsed === 'boolean') {
+    settings.diffStatsExcludeAutoCollapsed =
+      record.diffStatsExcludeAutoCollapsed;
+  }
+  if (typeof record.diffStatsExcludeReviewed === 'boolean') {
+    settings.diffStatsExcludeReviewed = record.diffStatsExcludeReviewed;
   }
   if (record.diffStyle === 'split' || record.diffStyle === 'unified') {
     settings.diffStyle = record.diffStyle;

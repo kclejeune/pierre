@@ -15,6 +15,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -29,6 +30,15 @@ import {
   snapshotDiffsHubTreeSource,
   takePendingDiffsHubItems,
 } from '@/lib/diffsHubDataAccumulator';
+import {
+  type DiffStatsExclusions,
+  type DiffStatsFileEntry,
+  diffStatsFileEntry,
+  excludesAnyFiles,
+  filterDiffStats,
+  type FilteredDiffStats,
+  NO_DIFF_STATS_EXCLUSIONS,
+} from '@/lib/diffStatsExclusion';
 import { applyDocPreviewToItem } from '@/lib/docPreview';
 import { NO_HIDDEN_ITEM_IDS } from '@/lib/getHiddenTreeItemIds';
 import { getPatchTreePathPrefix } from '@/lib/gitPatchMetadata';
@@ -83,6 +93,9 @@ interface UsePatchLoaderOptions {
   collapseMode: 'expanded' | 'collapsed';
   // Compiled auto-collapse globs; matching files arrive collapsed.
   collapsePatterns?: readonly RegExp[];
+  // Which files filteredDiffStats leaves out (the sidebar's Diff Stats
+  // toggles); none when omitted.
+  diffStatsExclusions?: DiffStatsExclusions;
   domain?: string;
   getGitHubToken?(): string | undefined;
   githubTokenVersion?: number | string;
@@ -120,6 +133,10 @@ interface UsePatchLoaderResult {
   // Ids of every item handed to the viewer so far, in diff order. The viewer
   // handle has no enumeration API, so content search walks this set.
   getLoadedItemIds(): ReadonlySet<string>;
+  // `diffStats` without the files the `diffStatsExclusions` option leaves
+  // out (auto-collapse pattern matches, current reviewed marks), or null
+  // when that leaves out nothing (show `diffStats` itself).
+  filteredDiffStats: FilteredDiffStats | null;
   initialItems: CodeViewItem<CommentMetadata>[];
   isFileReviewed(item: CodeViewItem<CommentMetadata>): boolean;
   loadState: ViewerLoadState;
@@ -139,6 +156,7 @@ interface UsePatchLoaderResult {
 export function usePatchLoader({
   collapseMode,
   collapsePatterns,
+  diffStatsExclusions = NO_DIFF_STATS_EXCLUSIONS,
   domain,
   getGitHubToken,
   githubTokenVersion = 0,
@@ -160,6 +178,26 @@ export function usePatchLoader({
     null
   );
   const [diffStats, setDiffStats] = useState<DiffsHubDiffStats | null>(null);
+  // Each loaded file's share of `diffStats`, by item id (a multi-commit
+  // patch can change one path in several items, each counted in the
+  // totals; entries follow the accumulator's item id renames), for the Diff Stats
+  // panel's exclusions (lib/diffStatsExclusion). Kept in a ref, since
+  // entries arrive with every streamed batch. `diffStatsVersion` tells the
+  // filteredDiffStats memo that the entries or reviewed marks changed; it's
+  // only bumped while an exclusion is on, so with both off streaming costs
+  // no extra renders.
+  const fileStatsRef = useRef<Map<string, DiffStatsFileEntry>>(new Map());
+  const [diffStatsVersion, setDiffStatsVersion] = useState(0);
+  const exclusionsActiveRef = useRef(false);
+  exclusionsActiveRef.current = excludesAnyFiles(
+    diffStatsExclusions,
+    collapsePatterns ?? []
+  );
+  const bumpDiffStatsVersion = () => {
+    if (exclusionsActiveRef.current) {
+      setDiffStatsVersion((value) => value + 1);
+    }
+  };
   const [commentFileByItemId, setCommentFileByItemId] =
     useState<DiffsHubCommentFileByItemId | null>(null);
   const [commentSections, setCommentSections] = useState<
@@ -223,10 +261,15 @@ export function usePatchLoader({
       if (item.type !== 'diff') {
         continue;
       }
+      const fingerprint = getFileDiffFingerprint(item.fileDiff);
+      fileStatsRef.current.set(
+        item.id,
+        diffStatsFileEntry(item.fileDiff, fingerprint)
+      );
       item.collapsed = targetCollapsed;
       const storedFingerprint = reviewed.get(item.fileDiff.name);
       if (storedFingerprint != null) {
-        if (storedFingerprint === getFileDiffFingerprint(item.fileDiff)) {
+        if (storedFingerprint === fingerprint) {
           item.collapsed = true;
         } else {
           reviewed.delete(item.fileDiff.name);
@@ -252,6 +295,7 @@ export function usePatchLoader({
     if (reviewedChanged) {
       saveReviewedFiles(reviewedSourceKeyRef.current, reviewed);
     }
+    bumpDiffStatsVersion();
   };
 
   // Shared traversal for the global "apply X to every loaded file" toggles.
@@ -419,6 +463,7 @@ export function usePatchLoader({
     (restored: Map<string, string>) => {
       const previous = reviewedFilesRef.current;
       reviewedFilesRef.current = restored;
+      bumpDiffStatsVersion();
       applyToLoadedItems((item) => {
         const fingerprint = getFileDiffFingerprint(item.fileDiff);
         const wasReviewed = previous.get(item.fileDiff.name) === fingerprint;
@@ -457,6 +502,7 @@ export function usePatchLoader({
         reviewedFiles.delete(item.fileDiff.name);
       }
       saveReviewedFiles(reviewedSourceKeyRef.current, reviewedFiles);
+      bumpDiffStatsVersion();
 
       const instance = viewer.getInstance();
       const itemTop = instance?.getTopForItem(itemId);
@@ -658,6 +704,8 @@ export function usePatchLoader({
     filterCollapsedIdsRef.current = new Set();
     reviewedSourceKeyRef.current = patchRequestKey;
     reviewedFilesRef.current = loadReviewedFiles(patchRequestKey);
+    fileStatsRef.current = new Map();
+    bumpDiffStatsVersion();
     const stopReviewedFilesSync = syncReviewedFiles(
       patchRequestKey,
       reviewedFilesRef.current,
@@ -894,6 +942,11 @@ export function usePatchLoader({
             if (filterCollapsedIdsRef.current.delete(itemIdRename.oldId)) {
               filterCollapsedIdsRef.current.add(itemIdRename.newId);
             }
+            const fileStats = fileStatsRef.current.get(itemIdRename.oldId);
+            if (fileStats != null) {
+              fileStatsRef.current.delete(itemIdRename.oldId);
+              fileStatsRef.current.set(itemIdRename.newId, fileStats);
+            }
           }
           pendingPublishFileCount++;
           pendingTreePublishFileCount++;
@@ -975,6 +1028,23 @@ export function usePatchLoader({
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
 
+  const filteredDiffStats = useMemo(
+    () =>
+      diffStats == null
+        ? null
+        : filterDiffStats(
+            diffStats,
+            fileStatsRef.current.values(),
+            diffStatsExclusions,
+            reviewedFilesRef.current,
+            collapsePatterns ?? []
+          ),
+    // diffStatsVersion stands in for the ref-held entries and reviewed
+    // marks, which change without re-rendering.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [collapsePatterns, diffStats, diffStatsExclusions, diffStatsVersion]
+  );
+
   return {
     applyCollapseModeToLoaded,
     applyCollapsePatternsToLoaded,
@@ -984,6 +1054,7 @@ export function usePatchLoader({
     commentSections,
     diffStats,
     errorMessage,
+    filteredDiffStats,
     getLoadedItemIds,
     initialItems,
     isFileReviewed,

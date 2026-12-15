@@ -85,18 +85,39 @@ export function createDiffsHubDataAccumulator(): DiffsHubDataAccumulator {
   };
 }
 
+// One file's contribution to the diff's stats: its added and deleted lines
+// (summed over its hunks) and its unified line count. Shared with the Diff
+// Stats exclusions (lib/diffStatsExclusion), which subtract these from the
+// totals, so the two sums can't drift apart.
+export function fileDiffStats(fileDiff: FileDiffMetadata): {
+  addedLines: number;
+  deletedLines: number;
+  totalLinesOfCode: number;
+} {
+  let addedLines = 0;
+  let deletedLines = 0;
+  for (const hunk of fileDiff.hunks) {
+    addedLines += hunk.additionLines;
+    deletedLines += hunk.deletionLines;
+  }
+  return {
+    addedLines,
+    deletedLines,
+    totalLinesOfCode: fileDiff.unifiedLineCount,
+  };
+}
+
 export function appendFileDiffToDiffsHubData(
   accumulator: DiffsHubDataAccumulator,
   fileDiff: FileDiffMetadata,
   treePathPrefix: string | undefined
 ): DiffsHubItemIdRename | undefined {
   const { diffStats } = accumulator;
+  const file = fileDiffStats(fileDiff);
   diffStats.fileCount++;
-  diffStats.totalLinesOfCode += fileDiff.unifiedLineCount;
-  for (const hunk of fileDiff.hunks) {
-    diffStats.addedLines += hunk.additionLines;
-    diffStats.deletedLines += hunk.deletionLines;
-  }
+  diffStats.totalLinesOfCode += file.totalLinesOfCode;
+  diffStats.addedLines += file.addedLines;
+  diffStats.deletedLines += file.deletedLines;
 
   const path = fileDiff.name;
   const patchPath = treePathPrefix == null ? path : `${treePathPrefix}/${path}`;

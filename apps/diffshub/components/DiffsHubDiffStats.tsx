@@ -5,17 +5,32 @@ import { memo, useEffect } from 'react';
 
 import { StatItem } from './StatItem';
 import { StatusRow } from './StatusRow';
+import { Switch } from './Switch';
+import type { DiffStatsExclusions } from '@/lib/diffStatsExclusion';
 import type { DiffsHubDiffStats as DiffsHubDiffStatsData } from '@/lib/types';
 
 interface DiffsHubDiffStatsProps {
+  // Which files the counts leave out, and how many that is.
+  exclusions: DiffStatsExclusions;
+  excludedFiles: number;
   expanded: boolean;
+  onExclusionsChange(next: DiffStatsExclusions): void;
   onToggle(): void;
+  // The counts to show, with the exclusions already applied.
   stats: DiffsHubDiffStatsData | null;
   streaming: boolean;
 }
 
+// The sidebar's Diff Stats: files, added and deleted lines, and total lines
+// for the diff, toggled with F2. Two optional switches leave out files the
+// viewer has set aside (auto-collapsed by pattern, or marked reviewed), so
+// the counts can answer "how much is left to read"; a note says how many
+// files that dropped.
 export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
+  exclusions,
+  excludedFiles,
   expanded,
+  onExclusionsChange,
   onToggle,
   stats,
   streaming,
@@ -54,7 +69,11 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
       {expanded && (
         <div className="ml-10 md:mr-3">
           <StatItem
-            label="Files"
+            label={
+              excludedFiles > 0
+                ? `Files (${excludedFiles.toLocaleString('en-US')} excluded)`
+                : 'Files'
+            }
             value={stats.fileCount}
             valueClassName="text-foreground font-semibold"
           />
@@ -73,11 +92,51 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
             value={stats.totalLinesOfCode}
             valueClassName="text-foreground font-semibold"
           />
+          <div className="border-border/75 border-t py-1 pr-4 md:pr-0">
+            <ExclusionSwitch
+              checked={exclusions.autoCollapsed}
+              label="Exclude auto-collapsed files"
+              title="Leave out files matching your auto-collapse patterns"
+              onCheckedChange={(autoCollapsed) =>
+                onExclusionsChange({ ...exclusions, autoCollapsed })
+              }
+            />
+            <ExclusionSwitch
+              checked={exclusions.reviewed}
+              label="Exclude reviewed files"
+              title="Leave out files you marked as reviewed"
+              onCheckedChange={(reviewed) =>
+                onExclusionsChange({ ...exclusions, reviewed })
+              }
+            />
+          </div>
         </div>
       )}
     </>
   );
 });
+
+function ExclusionSwitch({
+  checked,
+  label,
+  onCheckedChange,
+  title,
+}: {
+  checked: boolean;
+  label: string;
+  onCheckedChange(checked: boolean): void;
+  title: string;
+}) {
+  return (
+    <label
+      className="text-muted-foreground flex cursor-pointer items-center justify-between gap-2 py-0.5 text-[12px]"
+      title={title}
+    >
+      <span className="min-w-0 flex-1">{label}</span>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+    </label>
+  );
+}
 
 function StreamingIndicator() {
   return (

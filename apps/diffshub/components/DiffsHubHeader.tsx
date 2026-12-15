@@ -29,6 +29,7 @@ import {
   memo,
   type ReactNode,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -44,6 +45,7 @@ import { openPalette } from './PaletteDialog';
 import { PullQueueStepper } from './PullQueueStepper';
 import { RepoPaletteButton } from './RepoPaletteButton';
 import { useChromeThemeProps } from './useChromeThemeProps';
+import { useLatestValueRef } from './useLatestValueRef';
 import { usePinnedRepos } from './usePinnedRepos';
 import { Button } from '@/components/Button';
 import { ButtonGroup, ButtonGroupItem } from '@/components/ButtonGroup';
@@ -122,7 +124,8 @@ interface HeaderProps {
   // an explicit route back to the full review context.
   returnToPullPath?: string;
   onClearGitHubToken(): void;
-  onCollapsePatternsChange(text: string): void;
+  // Puts edited patterns into effect (see CollapsePatternsField).
+  onCollapsePatternsCommit(text: string): void;
   onSaveGitHubToken(token: string): void;
   onToggleCollapseMode(): void;
   onToggleFileTreeOverlay(): void;
@@ -166,7 +169,7 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   reviewControl,
   returnToPullPath,
   onClearGitHubToken,
-  onCollapsePatternsChange,
+  onCollapsePatternsCommit,
   onSaveGitHubToken,
   onToggleCollapseMode,
   onToggleFileTreeOverlay,
@@ -542,26 +545,16 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
                     htmlFor="diffshub-collapse-patterns"
                   >
                     <span>Auto-collapse files</span>
-                    <textarea
-                      id="diffshub-collapse-patterns"
-                      value={collapsePatternsText}
-                      rows={2}
-                      spellCheck={false}
-                      placeholder={'vendor/**\n*.pb.go'}
-                      className={`field-sizing-content max-h-40 w-full resize-none rounded-md border ${annotationBorderColor} bg-transparent px-2 py-1.5 font-mono text-xs text-inherit placeholder:text-[var(--diffshub-popover-muted-fg,var(--color-muted-foreground))] focus:outline-none`}
-                      onChange={({ currentTarget }) =>
-                        onCollapsePatternsChange(currentTarget.value)
-                      }
-                      // Keep typing (incl. spaces/letters) inside the
-                      // textarea instead of triggering Radix menu typeahead
-                      // or item activation.
-                      onKeyDown={(event) => event.stopPropagation()}
+                    <CollapsePatternsField
+                      text={collapsePatternsText}
+                      onCommit={onCollapsePatternsCommit}
                     />
                   </label>
                   <p className="text-muted-foreground mt-1 text-xs">
-                    One glob per line; matching files load collapsed. `**`
-                    crosses directories, a bare name collapses the whole
-                    directory.
+                    One glob per line, applied on Enter or when you leave the
+                    box; matching files load collapsed. `**` crosses directories
+                    (`**/go.sum` matches at any depth, including the root), a
+                    bare name collapses the whole directory.
                   </p>
                 </div>
               </DropdownMenuContent>
@@ -983,5 +976,53 @@ function HeaderOverflowMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+// The display settings menu's auto-collapse textarea. It edits a local
+// draft of `text` (the patterns in effect) and hands it to `onCommit` when a
+// line is finished with Enter, when it loses focus, and when it unmounts:
+// the menu closing removes it without a blur, and so does leaving the page.
+// When `text` changes from outside (patterns restored from the server), the
+// draft follows it; a commit of the draft itself leaves the draft alone.
+function CollapsePatternsField({
+  onCommit,
+  text,
+}: {
+  onCommit(text: string): void;
+  text: string;
+}) {
+  const [draft, setDraft] = useState(text);
+  const [seenText, setSeenText] = useState(text);
+  if (seenText !== text) {
+    setSeenText(text);
+    setDraft(text);
+  }
+  const draftRef = useLatestValueRef(draft);
+  const commitRef = useLatestValueRef(onCommit);
+  useEffect(
+    () => () => commitRef.current(draftRef.current),
+    [commitRef, draftRef]
+  );
+  return (
+    <textarea
+      id="diffshub-collapse-patterns"
+      value={draft}
+      rows={2}
+      spellCheck={false}
+      placeholder={'vendor/**\n*.pb.go'}
+      className={`field-sizing-content max-h-40 w-full resize-none rounded-md border ${annotationBorderColor} bg-transparent px-2 py-1.5 font-mono text-xs text-inherit placeholder:text-[var(--diffshub-popover-muted-fg,var(--color-muted-foreground))] focus:outline-none`}
+      onChange={({ currentTarget, nativeEvent }) => {
+        setDraft(currentTarget.value);
+        // Enter finishes a line: commit with the new line break included.
+        if ((nativeEvent as InputEvent).inputType === 'insertLineBreak') {
+          onCommit(currentTarget.value);
+        }
+      }}
+      onBlur={({ currentTarget }) => onCommit(currentTarget.value)}
+      // Keep typing (incl. spaces/letters) inside the textarea instead of
+      // triggering Radix menu typeahead or item activation.
+      onKeyDown={(event) => event.stopPropagation()}
+    />
   );
 }

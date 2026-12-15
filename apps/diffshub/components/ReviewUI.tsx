@@ -58,6 +58,7 @@ import { useDiffSearchUI } from './useDiffSearchUI';
 import { useGitHubDiffFileLoader } from './useGitHubDiffFileLoader';
 import { useGitHubToken } from './useGitHubToken';
 import { useIsHydrated } from './useIsHydrated';
+import { useLatestValueRef } from './useLatestValueRef';
 import { usePatchLoader } from './usePatchLoader';
 import { usePendingReviewComments } from './usePendingReviewComments';
 import { usePullEditSession } from './usePullEditSession';
@@ -184,7 +185,9 @@ function ReviewUIInner({
     DEFAULT_DISPLAY_SETTINGS.markdownView
   );
   // Auto-collapse patterns are a persisted personal preference; load them
-  // after mount so the SSR markup stays deterministic.
+  // after mount so the SSR markup stays deterministic. These are the
+  // patterns in effect; the settings menu's field keeps its own draft and
+  // commits it (handleCollapsePatternsCommit).
   const [collapsePatternsText, setCollapsePatternsText] = useState('');
   useEffect(() => {
     setCollapsePatternsText(loadCollapsePatternsText());
@@ -712,32 +715,22 @@ function ReviewUIInner({
     applyMarkdownViewToLoaded(next);
     updateDisplaySettings({ markdownView: next });
   }, [applyMarkdownViewToLoaded, markdownView]);
-  // The textarea updates per keystroke, but persisting and re-walking every
-  // loaded item is debounced — intermediate prefixes like "ven" are valid
-  // patterns and would collapse files mid-typing (collapse is one-directional,
-  // so a premature match can't be undone by finishing the word).
-  const collapsePatternsApplyTimeoutRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (collapsePatternsApplyTimeoutRef.current != null) {
-        window.clearTimeout(collapsePatternsApplyTimeoutRef.current);
-      }
-    },
-    []
-  );
-  const handleCollapsePatternsChange = useCallback(
+  // The settings field's committed draft (Enter, blur, or the field going
+  // away): saved, and applied to every loaded file. Applying while typing
+  // would act on prefixes like "ven", which are valid patterns, and collapse
+  // is one-directional, so a premature match isn't undone by finishing the
+  // word.
+  const collapsePatternsTextRef = useLatestValueRef(collapsePatternsText);
+  const handleCollapsePatternsCommit = useCallback(
     (text: string) => {
-      setCollapsePatternsText(text);
-      if (collapsePatternsApplyTimeoutRef.current != null) {
-        window.clearTimeout(collapsePatternsApplyTimeoutRef.current);
+      if (text === collapsePatternsTextRef.current) {
+        return;
       }
-      collapsePatternsApplyTimeoutRef.current = window.setTimeout(() => {
-        collapsePatternsApplyTimeoutRef.current = null;
-        saveCollapsePatternsText(text);
-        applyCollapsePatternsText(text);
-      }, 500);
+      setCollapsePatternsText(text);
+      saveCollapsePatternsText(text);
+      applyCollapsePatternsText(text);
     },
-    [applyCollapsePatternsText]
+    [applyCollapsePatternsText, collapsePatternsTextRef]
   );
   const handleCommentSaved = useCallback(
     (comment: DiffsHubSavedCommentEvent) => {
@@ -1342,7 +1335,7 @@ function ReviewUIInner({
           fileSearchAvailable={fileSearchPaths != null}
           githubTokenActive={hasGitHubToken}
           onClearGitHubToken={clearGitHubToken}
-          onCollapsePatternsChange={handleCollapsePatternsChange}
+          onCollapsePatternsCommit={handleCollapsePatternsCommit}
           onSaveGitHubToken={setGitHubToken}
           onToggleCollapseMode={handleToggleCollapseMode}
           onToggleFileTreeOverlay={handleToggleFileTreeOverlay}

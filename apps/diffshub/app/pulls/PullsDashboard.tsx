@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { toast } from 'sonner';
 
 import { revealScrollbarWhileScrolling } from '@/components/autoHideScrollbar';
 import { Button } from '@/components/Button';
@@ -33,7 +34,9 @@ import { ButtonGroup, ButtonGroupItem } from '@/components/ButtonGroup';
 import { openCommandPaletteAtTop } from '@/components/CommandPalette';
 import {
   type CommandPaletteContextValue,
+  type PalettePageGroups,
   type PaletteRunnableEntry,
+  type PaletteRunnableGroup,
   useCommandPaletteContext,
 } from '@/components/commandPaletteContext';
 import {
@@ -68,7 +71,11 @@ import { PullQueryBar } from '@/components/PullQueryBar';
 import { PullQueueIdContext } from '@/components/PullQueueLinkContext';
 import { PullQuickLook } from '@/components/PullQuickLook';
 import { PullRequestRow } from '@/components/PullRequestRow';
-import { muteWithUndo, type PullRowAction } from '@/components/PullRowActions';
+import {
+  BRANCH_UPDATES,
+  muteWithUndo,
+  type PullRowAction,
+} from '@/components/PullRowActions';
 import { PULL_STATE_DISPLAY } from '@/components/pullStateDisplay';
 import { ScopeIcon } from '@/components/RepoName';
 import { RepoPinStrip, ScopeChip } from '@/components/RepoPinStrip';
@@ -89,10 +96,12 @@ import { usePinnedRepos } from '@/components/usePinnedRepos';
 import { usePullSelection } from '@/components/usePullSelection';
 import { usePullStatuses } from '@/components/usePullStatuses';
 import { cn } from '@/lib/cn';
+import { copyToClipboard } from '@/lib/copyToClipboard';
 import { GITHUB_APP_OWNER_FIX } from '@/lib/githubAppAccess';
 import {
   effectiveMutedAuthors,
   effectiveMutedBranches,
+  githubPullURL,
   involvementsUseReviewRequests,
   normalizePullInvolvements,
   PULL_ACTIVITY_LABELS,
@@ -124,6 +133,7 @@ import {
   staleCutoff,
   type StaleDuration,
 } from '@/lib/muteRules';
+import { listedPullId } from '@/lib/paletteItems';
 import { isPageShortcutEvent } from '@/lib/platform';
 import { PrefetchGroup } from '@/lib/prefetchStore';
 import { isPullBatchAction } from '@/lib/pullBatchActions';
@@ -375,7 +385,7 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
   const { hydrated, pinned, toggle } = usePinnedRepos();
   const mutedAuthors = useMutedAuthors();
   const muteRules = useMuteRules();
-  const { muting: mutingConfig } = useGitHubEnvironment();
+  const { muting: mutingConfig, webURL } = useGitHubEnvironment();
   // This view renders only after hydration (below), so the client value is
   // the first one painted.
   const previewLayout = useMediaQuery(PREVIEW_LAYOUT_QUERY, false);
@@ -573,11 +583,31 @@ function SignedInDashboard({ tokenVersion }: { tokenVersion: number }) {
   };
   const applyText = (text: string) => updatePage({ ...page, text });
   // The preview header's action handler (PullHeaderActions), set while its
-  // menu is mounted.
+  // menu is mounted, so the palette's actions on the previewed pull run
+  // through the same head-pinned batch runner, and reload the overview, as
+  // that menu does.
   const previewActionRef = useRef<((action: PullRowAction) => void) | null>(
     null
   );
-  usePullsPaletteContext(pinned, page.scope, selectScope, page.text, applyText);
+  const getPageGroups = usePullPaletteGroups({
+    muted: mutedAuthors.muted,
+    openDiff,
+    openQuickLook,
+    preview: previewLayout ? preview : null,
+    previewActionRef,
+    queueId,
+    queueRef,
+    setPreview: previewLayout ? setPreview : null,
+    webURL,
+  });
+  usePullsPaletteContext(
+    pinned,
+    page.scope,
+    selectScope,
+    page.text,
+    applyText,
+    getPageGroups
+  );
 
   // Wait for the single post-mount pin read: the pinned scope searches the
   // pinned list, and fetching before it loads would search everything.
@@ -830,15 +860,18 @@ function RailSection({
 
 // Tells the command palette that picking a repository here scopes the list
 // to it, offers the broad scopes first, adds the state toggle and sort menu
-// as commands, and scopes its pull request search to the list's
-// repositories. The callbacks are read through refs so the context object
-// only changes with the pins, the scope, or the search text.
+// as commands, scopes its pull request search to the list's repositories,
+// and hands it the previewed pull's actions and the rows on screen
+// (`getPageGroups`, see usePullPaletteGroups). The callbacks are read
+// through refs so the context object only changes with the pins, the
+// scope, or the search text.
 function usePullsPaletteContext(
   pinned: readonly string[],
   scope: PullScope,
   selectScope: (scope: PullScope) => void,
   text: string,
-  applyText: (text: string) => void
+  applyText: (text: string) => void,
+  getPageGroups: () => PalettePageGroups
 ) {
   const select = useLatestValueRef(selectScope);
   const apply = useLatestValueRef(applyText);
@@ -903,6 +936,7 @@ function usePullsPaletteContext(
     }
     return {
       commands,
+      getPageGroups,
       onSelectRepo: (repo) => select.current({ kind: 'repo', repo }),
       // Typed queries also find pull requests by number or title in the
       // list's scope: its repository, the pinned ones, the owned ones, or
@@ -911,8 +945,185 @@ function usePullsPaletteContext(
       scopes,
       selectRepoLabel: 'View pull requests',
     };
-  }, [apply, pinned.length, searchRepos, select, text]);
+  }, [apply, getPageGroups, pinned.length, searchRepos, select, text]);
   useCommandPaletteContext(context);
+}
+
+interface PullPaletteInput {
+  muted: readonly string[];
+  openDiff(pull: PullSummary): void;
+  openQuickLook(pull: PullSummary): void;
+  // The previewed pull (null outside the wide layout, which has no
+  // preview to act on).
+  preview: PullSummary | null;
+  previewActionRef: RefObject<((action: PullRowAction) => void) | null>;
+  queueId: string;
+  // The rows on screen (SignedInDashboard's queueRef).
+  queueRef: RefObject<readonly PullSummary[]>;
+  // Previews a picked row; null outside the wide layout, where picking one
+  // opens its diff instead.
+  setPreview: ((pull: PullSummary) => void) | null;
+  webURL: string;
+}
+
+// The /pulls palette's page groups: the previewed pull's actions (the row
+// menu's, plus quick look and opening it) and the rows on screen, found by
+// number, title, repository, or author. A getter the palette calls when it
+// opens, reading the latest input through a ref, so it keeps one identity
+// and the palette context doesn't change with every list refresh.
+function usePullPaletteGroups(
+  input: PullPaletteInput
+): () => PalettePageGroups {
+  const latest = useLatestValueRef(input);
+  return useCallback(
+    () => ({
+      listed: listedPullEntries(latest.current),
+      selection: previewedPullActions(latest.current),
+    }),
+    [latest]
+  );
+}
+
+// Opens `pull`'s diff in a new tab as the list's queue (recorded through
+// `onOpen`), so the list stays where it was to come back to: Enter on a
+// row, and the palette's entries.
+function openPullInNewTab(
+  pull: PullSummary,
+  queueId: string | null,
+  onOpen: (pull: PullSummary) => void
+): void {
+  onOpen(pull);
+  window.open(withPullQueue(pull.viewerPath, queueId), '_blank', 'noopener');
+}
+
+// The row menu's actions (components/PullRowActions) for the previewed
+// pull, plus a quick look and opening its diff or GitHub page. Approve,
+// merge, update branch, and mute go through the preview header's menu
+// (`previewActionRef`), so they're left out until it has loaded; merging
+// can't be undone, so its entry asks again in a toast.
+function previewedPullActions(
+  input: PullPaletteInput
+): PaletteRunnableGroup | null {
+  const pull = input.preview;
+  if (pull == null) {
+    return null;
+  }
+  const key = pullKey(pull);
+  const runAction = input.previewActionRef.current;
+  const githubHref = githubPullURL(input.webURL, pull);
+  const entries: PaletteRunnableEntry[] = [
+    {
+      id: 'pull-quick-look',
+      label: 'Quick look',
+      keywords: 'diff preview',
+      run: () => input.openQuickLook(pull),
+    },
+    {
+      id: 'pull-open-diff',
+      label: 'Open diff in a new tab',
+      keywords: 'review',
+      run: () => openPullInNewTab(pull, input.queueId, input.openDiff),
+    },
+  ];
+  if (runAction != null && (pull.state === 'open' || pull.state === 'draft')) {
+    entries.push(
+      {
+        id: 'pull-approve',
+        label: 'Approve',
+        keywords: 'review lgtm',
+        run: () => runAction('approve'),
+      },
+      {
+        id: 'pull-merge',
+        label: 'Merge when ready',
+        keywords: 'merge queue',
+        run: () =>
+          toast(`Merge ${key} when ready?`, {
+            action: { label: 'Merge', onClick: () => runAction('merge') },
+            description:
+              "Joins the merge queue where there is one, otherwise merges with the repository's default method.",
+          }),
+      },
+      ...BRANCH_UPDATES.map(
+        ({ action, label }): PaletteRunnableEntry => ({
+          id: `pull-${action}`,
+          label,
+          keywords: 'update branch sync base',
+          run: () => runAction(action),
+        })
+      )
+    );
+  }
+  entries.push(
+    {
+      id: 'pull-copy-link',
+      label: 'Copy link',
+      keywords: 'url',
+      run: () =>
+        copyToClipboard(
+          new URL(pull.viewerPath, window.location.origin).href,
+          'Link'
+        ),
+    },
+    {
+      id: 'pull-copy-github-link',
+      label: 'Copy GitHub link',
+      keywords: 'url',
+      run: () => copyToClipboard(githubHref, 'GitHub link'),
+    },
+    {
+      id: 'pull-open-github',
+      label: 'Open on GitHub',
+      run: () => window.open(githubHref, '_blank', 'noreferrer'),
+    }
+  );
+  // A full muted list can't take another author (the row menu disables
+  // the item; the palette leaves it out).
+  const author = authorSearchName(pull);
+  const authorMuted = author != null && isAuthorMuted(input.muted, author);
+  if (
+    runAction != null &&
+    author != null &&
+    (authorMuted || input.muted.length < MAX_MUTED_AUTHORS)
+  ) {
+    entries.push({
+      id: 'pull-mute',
+      label: `${authorMuted ? 'Unmute' : 'Mute'} ${mutedAuthorLabel(author)}`,
+      keywords: 'author hide',
+      run: () => runAction(authorMuted ? 'unmute' : 'mute'),
+    });
+  }
+  return { heading: `Selected: ${key}`, entries };
+}
+
+// The rows on screen as palette entries. Picking one previews it in the
+// wide layout, and otherwise opens its diff in a new tab.
+function listedPullEntries(
+  input: PullPaletteInput
+): PaletteRunnableGroup | null {
+  const rows = input.queueRef.current;
+  if (rows.length === 0) {
+    return null;
+  }
+  const { setPreview } = input;
+  return {
+    heading: 'In this list',
+    entries: rows.map((pull): PaletteRunnableEntry => {
+      const repo = `${pull.owner}/${pull.repo}`;
+      return {
+        id: listedPullId(repo, pull.number),
+        label: `#${pull.number} · ${pull.title}`,
+        detail:
+          pull.authorLogin == null ? repo : `${repo} · ${pull.authorLogin}`,
+        icon: 'pull',
+        keywords: `${repo} ${pull.authorLogin ?? ''}`,
+        run: () =>
+          setPreview != null
+            ? setPreview(pull)
+            : openPullInNewTab(pull, input.queueId, input.openDiff),
+      };
+    }),
+  };
 }
 
 // The strip's leading chips: every repository, the viewer's own
@@ -1759,14 +1970,8 @@ function usePreviewKeyboard(
               : undefined;
         if (pull != null) {
           event.preventDefault();
-          onOpen(pull);
-          // A new tab, like the preview's Open diff button, so the list
-          // stays where it was as a queue to come back to.
-          window.open(
-            withPullQueue(pull.viewerPath, queueId),
-            '_blank',
-            'noopener'
-          );
+          // A new tab, like the preview's Open diff button.
+          openPullInNewTab(pull, queueId, onOpen);
           return;
         }
       }

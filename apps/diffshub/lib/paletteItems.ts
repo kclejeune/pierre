@@ -6,7 +6,9 @@
 //   directory ranked locally as you type, then fuzzy matches from the
 //   viewer's organizations and GitHub's repository search below), recent
 //   diffs, anything pasted that resolves to a view, the page's own scopes,
-//   and commands.
+//   and commands. A page can add actions on its selection (first) and the
+//   items it lists (matched ahead of repositories), as /pulls does for its
+//   previewed pull and its rows.
 // - One repository: its open pull requests, branches, and tags, plus direct
 //   entries for a typed pull number, ref, or commit sha.
 //
@@ -83,6 +85,13 @@ export interface PaletteEntry {
   keywords?: string;
 }
 
+// A titled list of page entries (see RootSectionsInput's selection and
+// listed).
+export interface PaletteEntryGroup<E extends PaletteEntry = PaletteEntry> {
+  heading: string;
+  entries: readonly E[];
+}
+
 // Enough to fill the list without making the eye search through it.
 const MAX_IDLE_DIRECTORY = 20;
 export const MAX_REPO_MATCHES = 40;
@@ -90,6 +99,7 @@ const MAX_REMOTE = 8;
 const MAX_IDLE_RECENT_DIFFS = 5;
 const MAX_MATCHED_RECENT_DIFFS = 3;
 const MAX_MATCHED_COMMANDS = 5;
+const MAX_MATCHED_LISTED = 8;
 const MAX_PULLS = 20;
 const MAX_REFS = 20;
 
@@ -309,15 +319,31 @@ export interface RootSectionsInput {
   pullHits?: readonly PullSearchHit[];
   // The page's own top-level entries (the /pulls scopes), shown idle.
   scopes?: readonly PaletteEntry[];
+  // Actions on the page's selection, listed first (idle) or matched first
+  // (typed), and offered among ">" commands.
+  selection?: PaletteEntryGroup | null;
+  // The page's own items, matched by typed queries ahead of repositories.
+  // An entry whose id is listedPullId(repo, number) stands in for that
+  // pull among the pull request search's hits.
+  listed?: PaletteEntryGroup | null;
   commands: readonly PaletteEntry[];
   githubHost?: string;
   // This app's host, so a pasted link to it opens in place.
   appHost?: string;
 }
 
+// The id a listed entry for a pull takes, so the search hits for the same
+// pull are left out below it.
+export function listedPullId(repo: string, number: number): string {
+  return `listed-pull:${repo.toLowerCase()}#${number}`;
+}
+
 export function buildRootSections(input: RootSectionsInput): PaletteSection[] {
   const query = input.query.trim();
-  const commandOnly = commandOnlySections(query, input.commands);
+  const commandOnly = commandOnlySections(query, [
+    ...(input.selection?.entries ?? []),
+    ...input.commands,
+  ]);
   if (commandOnly != null) {
     return commandOnly;
   }
@@ -326,6 +352,13 @@ export function buildRootSections(input: RootSectionsInput): PaletteSection[] {
 
 function idleRootSections(input: RootSectionsInput): PaletteSection[] {
   const sections: PaletteSection[] = [];
+  if (input.selection != null) {
+    pushSection(
+      sections,
+      input.selection.heading,
+      input.selection.entries.map(entryItem)
+    );
+  }
   pushSection(sections, 'Scopes', (input.scopes ?? []).map(entryItem));
   pushSection(
     sections,
@@ -400,6 +433,24 @@ function typedRootSections(input: RootSectionsInput): PaletteSection[] {
   if (goTo != null && !isRepoPinned(matches, query)) {
     pushSection(sections, 'Go to', [repoItem(query, 'Repository')]);
   }
+  if (input.selection != null) {
+    pushSection(
+      sections,
+      input.selection.heading,
+      matchCommands(input.selection.entries, query).map(entryItem)
+    );
+  }
+  const listedIds = new Set<string>();
+  if (input.listed != null) {
+    const listed = matchCommands(input.listed.entries, query).slice(
+      0,
+      MAX_MATCHED_LISTED
+    );
+    pushSection(sections, input.listed.heading, listed.map(entryItem));
+    for (const entry of listed) {
+      listedIds.add(entry.id);
+    }
+  }
   pushSection(
     sections,
     'Repositories',
@@ -410,7 +461,11 @@ function typedRootSections(input: RootSectionsInput): PaletteSection[] {
   pushSection(
     sections,
     'Pull requests',
-    unopened((input.pullHits ?? []).map(pullHitItem))
+    unopened(
+      (input.pullHits ?? [])
+        .filter((hit) => !listedIds.has(listedPullId(hit.repo, hit.number)))
+        .map(pullHitItem)
+    )
   );
   // Lowercase names a remote tier already added, so the next tier only adds
   // new repos (the org search caps its own results server-side).

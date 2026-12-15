@@ -5,6 +5,7 @@ import {
   buildRepoSections,
   buildRootSections,
   deriveRepoSearchQuery,
+  listedPullId,
   type PaletteSection,
   parseRepoShorthand,
   repoPullSearchText,
@@ -205,6 +206,84 @@ describe('buildRootSections pull request search', () => {
       ],
     });
     expect(sections[0].heading).toBe('Pull requests');
+  });
+});
+
+describe('buildRootSections page selection and listed items', () => {
+  const selection = {
+    heading: 'Selected: kclejeune/pierre#83',
+    entries: [
+      { id: 'pull-approve', label: 'Approve', keywords: 'review lgtm' },
+      { id: 'pull-copy-link', label: 'Copy link', keywords: 'url' },
+    ],
+  };
+  const listed = {
+    heading: 'In this list',
+    entries: [
+      {
+        id: listedPullId('kclejeune/pierre', 83),
+        label: '#83 · Fix the pierre build',
+        keywords: 'kclejeune/pierre octocat',
+      },
+      {
+        id: listedPullId('oven-sh/bun', 9),
+        label: '#9 · Ship it',
+        keywords: 'oven-sh/bun hubot',
+      },
+    ],
+  };
+
+  test('idle: the selection leads, listed items wait for a query', () => {
+    const sections = root({
+      listed,
+      selection,
+      scopes: [{ id: 'scope-all', label: 'All repositories' }],
+    });
+    expect(outline(sections).slice(0, 2)).toEqual([
+      [
+        'Selected: kclejeune/pierre#83',
+        ['run:pull-approve', 'run:pull-copy-link'],
+      ],
+      ['Scopes', ['run:scope-all']],
+    ]);
+    expect(sections.some((section) => section.heading === 'In this list')).toBe(
+      false
+    );
+  });
+
+  test('typed: matching actions, then listed rows, ahead of repositories and hits', () => {
+    const sections = root({
+      listed,
+      query: 'pierre',
+      pullHits: [
+        { number: 83, repo: 'KCLejeune/pierre', state: 'open', title: 'Fix' },
+        { number: 84, repo: 'kclejeune/pierre', state: 'open', title: 'More' },
+      ],
+      selection,
+    });
+    expect(outline(sections)).toEqual([
+      ['In this list', [`run:${listedPullId('kclejeune/pierre', 83)}`]],
+      ['Repositories', ['kclejeune/pierre']],
+      // #83 is already listed above; only the other hit remains.
+      ['Pull requests', ['pull-hit:kclejeune/pierre#84']],
+    ]);
+    expect(outline(root({ listed, query: 'approve', selection }))[0]).toEqual([
+      'Selected: kclejeune/pierre#83',
+      ['run:pull-approve'],
+    ]);
+    // Authors match too.
+    expect(outline(root({ listed, query: 'hubot', selection }))).toEqual([
+      ['In this list', [`run:${listedPullId('oven-sh/bun', 9)}`]],
+    ]);
+  });
+
+  test('">" commands include the selection actions', () => {
+    const sections = root({
+      commands: [{ id: 'go-pulls', label: 'Your pull requests' }],
+      query: '>copy',
+      selection,
+    });
+    expect(outline(sections)).toEqual([['Commands', ['run:pull-copy-link']]]);
   });
 });
 

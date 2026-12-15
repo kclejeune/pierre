@@ -209,13 +209,25 @@ export function CommandPalette() {
     pinned,
     toggle
   );
+  // The page's selection actions and listed items, read once per opening
+  // (see CommandPaletteContextValue), so they match what's on screen when
+  // the palette came up.
+  const pageGroups = useMemo(
+    () => (open ? (context?.getPageGroups?.() ?? null) : null),
+    [context, open]
+  );
   const runnable = useMemo(() => {
     const byId = new Map<string, PaletteRunnableEntry>();
-    for (const entry of [...(context?.scopes ?? []), ...commands]) {
+    for (const entry of [
+      ...(pageGroups?.selection?.entries ?? []),
+      ...(pageGroups?.listed?.entries ?? []),
+      ...(context?.scopes ?? []),
+      ...commands,
+    ]) {
       byId.set(entry.id, entry);
     }
     return byId;
-  }, [commands, context?.scopes]);
+  }, [commands, context?.scopes, pageGroups]);
 
   // The top level, skipped entirely while closed or inside a repository.
   // Local matches are ranked once per keystroke; remote tiers only add repos
@@ -294,6 +306,7 @@ export function CommandPalette() {
       directory,
       githubHost: host,
       known,
+      listed: pageGroups?.listed,
       matches,
       orgMatches,
       pinned,
@@ -303,6 +316,7 @@ export function CommandPalette() {
       recentRepos,
       remote,
       scopes: context?.scopes,
+      selection: pageGroups?.selection,
     });
   }, [
     commands,
@@ -317,6 +331,7 @@ export function CommandPalette() {
     matches,
     open,
     orgMatches,
+    pageGroups,
     pinned,
     prefer,
     pullHits,

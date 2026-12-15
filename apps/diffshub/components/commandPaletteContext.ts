@@ -3,11 +3,21 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import type { PullSearchRepos } from './usePalettePullSearch';
-import type { PaletteEntry } from '@/lib/paletteItems';
+import type { PaletteEntry, PaletteEntryGroup } from '@/lib/paletteItems';
 
 // An entry a page contributes to the palette, with what running it does.
 export interface PaletteRunnableEntry extends PaletteEntry {
   run(): void;
+}
+
+// A titled list of a page's runnable entries, shown as one palette section.
+export type PaletteRunnableGroup = PaletteEntryGroup<PaletteRunnableEntry>;
+
+// What a page adds to the palette's top level: actions on its selection
+// and the items it lists (see CommandPaletteContextValue.getPageGroups).
+export interface PalettePageGroups {
+  listed: PaletteRunnableGroup | null;
+  selection: PaletteRunnableGroup | null;
 }
 
 // What the page on screen tells the command palette (mounted once in
@@ -33,6 +43,13 @@ export interface CommandPaletteContextValue {
   // empty (the /pulls scopes).
   scopes?: readonly PaletteRunnableEntry[];
   commands?: readonly PaletteRunnableEntry[];
+  // Actions on what the page has selected (the /pulls preview's pull:
+  // approve, merge, copy its links, ...), listed first, and the items the
+  // page lists (the /pulls rows), matched by typed queries ahead of
+  // repositories and the broader pull request search. Read each time the
+  // palette opens rather than carried in the value, so the page needn't
+  // publish a new context whenever its selection or list changes.
+  getPageGroups?(): PalettePageGroups;
   // Where typed queries at the top level search pull requests (by number or
   // title, any state): these repositories, every one for 'all', or the
   // viewer's own for 'owned'. Absent means 'all'; [] turns the search off.
